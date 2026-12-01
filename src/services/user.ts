@@ -1,15 +1,28 @@
 /**
- * 用户与认证服务
+ * 用户与认证服务（Aegis OAuth 2.1 + PKCE 与 Iris 资料端点）
  *
- * Token 机制：
- * - access_token: 2小时有效，用于 API 认证
- * - refresh_token: 7天有效，用于刷新 access_token
+ * 认证协议：
+ * 1. POST {AEGIS_API_URL}/authorize (PKCE S256 + multi-audience: ambrosia, iris) → 获取 aegis-session
+ * 2. POST {AEGIS_API_URL}/login ({ connection: wxmp | almp | ttmp, proof: platformCode }) → 获取授权码
+ * 3. POST {AEGIS_API_URL}/token (grant_type=authorization_code + code_verifier) → 换取双 audience Token
+ *
+ * 用户资料：
+ * - GET   {AEGIS_API_URL}/profile (Iris Bearer Token)
+ * - PATCH {AEGIS_API_URL}/profile (Iris Bearer Token)
  */
 import Taro from '@tarojs/taro';
 import request, { refreshAccessTokenSingleFlight } from './api';
+import { getFavorites } from './favorite';
+import { getViewHistory } from './history';
+import {
+  generateCodeChallengeS256,
+  generateCodeVerifier,
+  generateState,
+} from './pkce';
 import apiConfig from '../config/api.config';
 import {
   useAuthStore,
+  type TokenAudience,
   type TokenPayload,
   type UserInfo,
 } from '../stores/authStore';
@@ -25,101 +38,137 @@ import {
 export type { UserInfo };
 export type TokenResponse = TokenPayload;
 
-interface TokenRequestParams {
-  grant_type: 'authorization_code' | 'refresh_token';
-  code?: string;
-  refresh_token?: string;
+interface AegisProfileResponse {
+  id: string;
   nickname?: string;
-  avatar?: string;
+  picture?: string;
+  email?: string;
+  email_verified?: boolean;
+  phone?: string;
 }
 
-async function requestToken(
-  params: TokenRequestParams
-): Promise<TokenResponse> {
-  const parts: string[] = [
-    `grant_type=${encodeURIComponent(params.grant_type)}`,
-  ];
-  if (params.code) parts.push(`code=${encodeURIComponent(params.code)}`);
-  if (params.refresh_token) {
-    parts.push(`refresh_token=${encodeURIComponent(params.refresh_token)}`);
-  }
-  if (params.nickname) {
-    parts.push(`nickname=${encodeURIComponent(params.nickname)}`);
-  }
-  if (params.avatar) {
-    parts.push(`avatar=${encodeURIComponent(params.avatar)}`);
-  }
+type AegisMultiAudienceTokenResponse = Record<string, TokenPayload>;
 
-  const response = await Taro.request({
-    url: `${apiConfig.API_BASE_URL.replace(/\/$/, '')}/token`,
-    method: 'POST',
-    header: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    data: parts.join('&'),
-    timeout: apiConfig.API_TIMEOUT,
-  });
-
-  if (response.statusCode >= 200 && response.statusCode < 300) {
-    return response.data as TokenResponse;
-  }
-
-  const error = response.data as
-    { error?: string; error_description?: string } | undefined;
-  throw new Error(error?.error_description || error?.error || '请求失败');
-}
-
-export function getAccessToken(): string | null {
-  return useAuthStore.getState().accessToken;
-}
-
-export function getRefreshToken(): string | null {
-  return useAuthStore.getState().refreshToken;
-}
-
-export function saveTokens(tokens: TokenResponse): void {
-  useAuthStore.getState().setTokens(tokens);
-}
-
-export function clearAll(): void {
-  useAuthStore.getState().clearAuth();
-}
-
-export function getUserInfo(): UserInfo | null {
-  return useAuthStore.getState().userInfo;
-}
-
-export function saveUserInfo(info: UserInfo): void {
-  useAuthStore.getState().setUserInfo(info);
-}
-
-export function isTokenExpiringSoon(): boolean {
-  return useAuthStore.getState().isTokenExpiringSoon();
-}
-
-export async function refreshToken(): Promise<TokenResponse | null> {
-  const ok = await refreshAccessTokenSingleFlight();
-  if (!ok) {
-    clearAll();
-    return null;
-  }
-  const state = useAuthStore.getState();
-  if (!state.accessToken || !state.refreshToken) {
-    return null;
-  }
+function mapAegisProfile(
+  profile: AegisProfileResponse,
+  existing?: UserInfo | null
+): UserInfo {
   return {
-    access_token: state.accessToken,
-    refresh_token: state.refreshToken,
-    token_type: 'Bearer',
-    expires_in: 7200,
+    openid: profile.id,
+    nickname: profile.nickname,
+    avatar: profile.picture,
+    email: profile.email,
+    email_verified: profile.email_verified,
+    phone: profile.phone,
+    gender: existing?.gender,
   };
 }
 
-export async function ensureValidToken(): Promise<string | null> {
-  const token = getAccessToken();
+function getHeaderIgnoreCase(
+  headers: Record<string, unknown> | undefined,
+  name: string
+): string | null {
+  if (!headers) return null;
+  const target = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === target) {
+      if (Array.isArray(value)) {
+        return value.map(String).join('; ');
+      }
+      if (typeof value === 'string' && value.length > 0) {
+        return value;
+      }
+    }
+  }
+  return null;
+}
+
+function extractSessionCookie(
+  response: {
+    header?: Record<string, unknown>;
+    cookies?: string[];
+  },
+  cookieName = 'aegis-session'
+): string | null {
+  const candidates: string[] = [];
+  if (Array.isArray(response.cookies)) {
+    candidates.push(...response.cookies);
+  }
+  const setCookieHeader = getHeaderIgnoreCase(response.header, 'set-cookie');
+  if (setCookieHeader) {
+    candidates.push(setCookieHeader);
+  }
+
+  const matcher = new RegExp(`(?:^|[,;\\s])${cookieName}=([^;\\s,]+)`);
+  for (const raw of candidates) {
+    const match = matcher.exec(raw);
+    if (match?.[1]) {
+      return `${cookieName}=${match[1]}`;
+    }
+  }
+  return null;
+}
+
+function parseQueryParam(url: string, key: string): string | null {
+  const queryIndex = url.indexOf('?');
+  if (queryIndex < 0) return null;
+  const hashIndex = url.indexOf('#', queryIndex);
+  const query =
+    hashIndex >= 0
+      ? url.slice(queryIndex + 1, hashIndex)
+      : url.slice(queryIndex + 1);
+  for (const pair of query.split('&')) {
+    const eqIndex = pair.indexOf('=');
+    const rawKey = eqIndex >= 0 ? pair.slice(0, eqIndex) : pair;
+    if (decodeURIComponent(rawKey) === key) {
+      const rawVal = eqIndex >= 0 ? pair.slice(eqIndex + 1) : '';
+      return decodeURIComponent(rawVal.replace(/\+/g, ' '));
+    }
+  }
+  return null;
+}
+
+function extractErrorDescription(data: unknown, fallback: string): string {
+  if (data && typeof data === 'object') {
+    const record = data as Record<string, unknown>;
+    if (
+      typeof record.error_description === 'string' &&
+      record.error_description
+    ) {
+      return record.error_description;
+    }
+    if (typeof record.message === 'string' && record.message) {
+      return record.message;
+    }
+    if (typeof record.error === 'string' && record.error) {
+      return record.error;
+    }
+  }
+  return fallback;
+}
+
+function aegisUrl(path: string): string {
+  const base = apiConfig.AEGIS_API_URL.replace(/\/$/, '');
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  return `${base}${normalized}`;
+}
+
+export async function ensureValidToken(
+  audience: TokenAudience = 'ambrosia'
+): Promise<string | null> {
+  const store = useAuthStore.getState();
+  const token = store.getAccessTokenFor(audience);
   if (!token) return null;
 
-  if (isTokenExpiringSoon()) {
-    const result = await refreshToken();
-    return result?.access_token || null;
+  if (store.isTokenExpiringSoon(audience)) {
+    const ok = await refreshAccessTokenSingleFlight(audience);
+    if (!ok) {
+      if (audience === 'ambrosia') {
+        store.clearAuth();
+      }
+      return null;
+    }
+    return useAuthStore.getState().getAccessTokenFor(audience);
   }
 
   return token;
@@ -138,23 +187,141 @@ export function getUserProfileForAlipay(): Promise<PlatformUserProfile | null> {
 }
 
 /**
- * 跨平台静默登录（自动识别微信 / 支付宝 / 抖音）
- * code 格式：idp:actual_code，如 wechat:mp:xxx, tt:mp:xxx, alipay:mp:xxx
+ * 跨平台静默登录（微信 wxmp / 支付宝 almp / 抖音 ttmp）
+ * 严格遵循 Aegis OAuth 2.1 + PKCE（S256）多 audience 协议
  */
 export async function wxLogin(): Promise<TokenResponse> {
-  const code = await getPlatformLoginCode();
-  const idp = getCurrentPlatformIdP();
-  const response = await requestToken({
-    grant_type: 'authorization_code',
-    code: `${idp}:${code}`,
+  const platformCode = await getPlatformLoginCode();
+  const connection = getCurrentPlatformIdP();
+  const codeVerifier = generateCodeVerifier();
+  const codeChallenge = generateCodeChallengeS256(codeVerifier);
+  const state = generateState();
+
+  const ambrosiaAud = apiConfig.AEGIS_AMBROSIA_AUDIENCE;
+  const irisAud = apiConfig.AEGIS_IRIS_AUDIENCE;
+
+  // Step 1: 创建 Aegis 认证会话（申请 ambrosia + iris 双 audience）
+  const authorizeRes = await Taro.request({
+    url: aegisUrl('/authorize'),
+    method: 'POST',
+    header: { 'Content-Type': 'application/json' },
+    data: {
+      response_type: 'code',
+      client_id: apiConfig.AEGIS_CLIENT_ID,
+      redirect_uri: apiConfig.AEGIS_REDIRECT_URI,
+      code_challenge: codeChallenge,
+      code_challenge_method: 'S256',
+      state,
+      audiences: {
+        [ambrosiaAud]: { scope: 'openid profile offline_access' },
+        [irisAud]: { scope: 'openid profile offline_access' },
+      },
+    },
+    timeout: apiConfig.API_TIMEOUT,
   });
 
-  saveTokens(response);
-  return response;
+  if (authorizeRes.statusCode !== 300) {
+    throw new Error(
+      extractErrorDescription(
+        authorizeRes.data,
+        `创建认证会话失败 (${authorizeRes.statusCode})`
+      )
+    );
+  }
+
+  const sessionCookie = extractSessionCookie(
+    authorizeRes as { header?: Record<string, unknown>; cookies?: string[] }
+  );
+  if (!sessionCookie) {
+    throw new Error('认证会话 Cookie 缺失，请检查 Aegis 会话配置');
+  }
+
+  // Step 2: 提交小程序平台凭证（wxmp / almp / ttmp）换取 Aegis 授权码
+  const loginRes = await Taro.request({
+    url: aegisUrl('/login'),
+    method: 'POST',
+    header: {
+      'Content-Type': 'application/json',
+      Cookie: sessionCookie,
+    },
+    data: {
+      connection,
+      proof: platformCode,
+    },
+    timeout: apiConfig.API_TIMEOUT,
+  });
+
+  if (loginRes.statusCode !== 300) {
+    throw new Error(
+      extractErrorDescription(
+        loginRes.data,
+        `平台身份验证失败 (${loginRes.statusCode})`
+      )
+    );
+  }
+
+  const location = getHeaderIgnoreCase(
+    loginRes.header as Record<string, unknown> | undefined,
+    'location'
+  );
+  if (!location) {
+    throw new Error('登录未返回授权回调地址');
+  }
+
+  const authCode = parseQueryParam(location, 'code');
+  const returnedState = parseQueryParam(location, 'state');
+  if (!authCode) {
+    const authErr =
+      parseQueryParam(location, 'error_description') ||
+      parseQueryParam(location, 'error');
+    throw new Error(authErr || '未获取到 Aegis 授权码');
+  }
+  if (returnedState !== state) {
+    throw new Error('登录状态校验失败，请重试');
+  }
+
+  // Step 3: 用授权码 + PKCE code_verifier 换取双 audience Token
+  const formBody = [
+    'grant_type=authorization_code',
+    `code=${encodeURIComponent(authCode)}`,
+    `redirect_uri=${encodeURIComponent(apiConfig.AEGIS_REDIRECT_URI)}`,
+    `client_id=${encodeURIComponent(apiConfig.AEGIS_CLIENT_ID)}`,
+    `code_verifier=${encodeURIComponent(codeVerifier)}`,
+  ].join('&');
+
+  const tokenRes = await Taro.request({
+    url: aegisUrl('/token'),
+    method: 'POST',
+    header: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    data: formBody,
+    timeout: apiConfig.API_TIMEOUT,
+  });
+
+  if (tokenRes.statusCode < 200 || tokenRes.statusCode >= 300) {
+    throw new Error(
+      extractErrorDescription(
+        tokenRes.data,
+        `换取 Token 失败 (${tokenRes.statusCode})`
+      )
+    );
+  }
+
+  const data = tokenRes.data as AegisMultiAudienceTokenResponse;
+  const ambrosiaToken = data?.[ambrosiaAud];
+  const irisToken = data?.[irisAud];
+  if (!ambrosiaToken?.access_token || !irisToken?.access_token) {
+    throw new Error('Token 响应缺少 ambrosia 或 iris 访问凭证');
+  }
+
+  const authStore = useAuthStore.getState();
+  authStore.setAudienceTokens('ambrosia', ambrosiaToken);
+  authStore.setAudienceTokens('iris', irisToken);
+
+  return ambrosiaToken;
 }
 
 export function logout(): void {
-  clearAll();
+  useAuthStore.getState().clearAuth();
 }
 
 export function isLoggedIn(): boolean {
@@ -162,15 +329,19 @@ export function isLoggedIn(): boolean {
 }
 
 export async function fetchProfile(): Promise<UserInfo | null> {
-  const validToken = await ensureValidToken();
+  const validToken = await ensureValidToken('iris');
   if (!validToken) {
     return null;
   }
 
   try {
-    const profile = await request<UserInfo>('/user/profile');
-    saveUserInfo(profile);
-    return profile;
+    const profile = await request<AegisProfileResponse>('/profile', {
+      service: 'aegis',
+    });
+    const store = useAuthStore.getState();
+    const mapped = mapAegisProfile(profile, store.userInfo);
+    store.setUserInfo(mapped);
+    return mapped;
   } catch (error) {
     console.error('[User] 获取 profile 失败:', error);
     return null;
@@ -182,40 +353,83 @@ export async function updateProfile(data: {
   avatar?: string;
   gender?: 0 | 1 | 2;
 }): Promise<UserInfo | null> {
-  const validToken = await ensureValidToken();
+  const validToken = await ensureValidToken('iris');
   if (!validToken) {
     return null;
   }
 
+  const payload: Record<string, string> = {};
+  if (data.nickname !== undefined) payload.nickname = data.nickname;
+  if (data.avatar !== undefined) payload.picture = data.avatar;
+
+  const store = useAuthStore.getState();
+  if (Object.keys(payload).length === 0) {
+    if (!store.userInfo) return null;
+    const updated: UserInfo = { ...store.userInfo, gender: data.gender };
+    store.setUserInfo(updated);
+    return updated;
+  }
+
   try {
-    const profile = await request<UserInfo>('/user/profile', {
-      method: 'PUT',
-      data,
+    const profile = await request<AegisProfileResponse>('/profile', {
+      service: 'aegis',
+      method: 'PATCH',
+      data: payload,
     });
-    saveUserInfo(profile);
-    return profile;
+    const mapped = mapAegisProfile(profile, {
+      ...store.userInfo,
+      openid: profile.id,
+      gender: data.gender ?? store.userInfo?.gender,
+    });
+    store.setUserInfo(mapped);
+    return mapped;
   } catch (error) {
     console.error('[User] 更新 profile 失败:', error);
     throw error;
   }
 }
 
+/**
+ * 通过 Aegis Challenge Exchange（wxmp / almp）交换手机号并更新用户资料
+ */
 export async function updateIdpProfile(
-  idp: string,
+  idp: PlatformIdP | string,
   phoneCode: string
 ): Promise<UserInfo | null> {
-  const validToken = await ensureValidToken();
+  const validToken = await ensureValidToken('iris');
   if (!validToken) {
     return null;
   }
 
   try {
-    const profile = await request<UserInfo>(`/${idp}/profile`, {
+    const challengeRes = await request<{
+      challenge_token?: string;
+      phone?: string;
+    }>('/challenge', {
+      service: 'aegis',
       method: 'POST',
-      data: { phone_code: phoneCode },
+      data: {
+        client_id: apiConfig.AEGIS_CLIENT_ID,
+        audience: apiConfig.AEGIS_IRIS_AUDIENCE,
+        type: 'bind_phone',
+        channel_type: idp,
+        channel: phoneCode,
+      },
     });
-    saveUserInfo(profile);
-    return profile;
+
+    if (challengeRes.phone) {
+      const profile = await request<AegisProfileResponse>('/profile', {
+        service: 'aegis',
+        method: 'PATCH',
+        data: { phone: challengeRes.phone },
+      });
+      const store = useAuthStore.getState();
+      const mapped = mapAegisProfile(profile, store.userInfo);
+      store.setUserInfo(mapped);
+      return mapped;
+    }
+
+    return await fetchProfile();
   } catch (error) {
     console.error('[User] 绑定手机号失败:', error);
     throw error;
@@ -228,13 +442,20 @@ export interface StatsResponse {
 }
 
 export async function fetchStats(): Promise<StatsResponse | null> {
-  const validToken = await ensureValidToken();
+  const validToken = await ensureValidToken('ambrosia');
   if (!validToken) {
     return null;
   }
 
   try {
-    return await request<StatsResponse>('/stats');
+    const [favoritesRes, historyRes] = await Promise.all([
+      getFavorites({ limit: 1, offset: 0 }),
+      getViewHistory({ limit: 1, offset: 0 }),
+    ]);
+    return {
+      favorites: favoritesRes.total,
+      history: historyRes.total,
+    };
   } catch (error) {
     console.error('[User] 获取统计数据失败:', error);
     return null;

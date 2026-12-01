@@ -45,14 +45,22 @@ describe('Zustand stores', () => {
 
   it('manages auth tokens and user profile across store and storage', () => {
     const auth = useAuthStore.getState();
-    auth.setTokens({
+    auth.setAudienceTokens('ambrosia', {
       access_token: 'abc',
       refresh_token: 'def',
       token_type: 'Bearer',
       expires_in: 7200,
     });
+    auth.setAudienceTokens('iris', {
+      access_token: 'iris-abc',
+      refresh_token: 'iris-def',
+      token_type: 'Bearer',
+      expires_in: 7200,
+    });
     expect(useAuthStore.getState().isAuthenticated()).toBe(true);
-    expect(useAuthStore.getState().isTokenExpiringSoon()).toBe(false);
+    expect(useAuthStore.getState().isTokenExpiringSoon('ambrosia')).toBe(false);
+    expect(useAuthStore.getState().isTokenExpiringSoon('iris')).toBe(false);
+    expect(useAuthStore.getState().getAccessTokenFor('iris')).toBe('iris-abc');
 
     auth.setUserInfo({ openid: 'u1', nickname: 'Zwei' });
     expect(storageMap.get('user_info')).toEqual({
@@ -62,6 +70,7 @@ describe('Zustand stores', () => {
 
     auth.clearAuth();
     expect(useAuthStore.getState().isAuthenticated()).toBe(false);
+    expect(useAuthStore.getState().getAccessTokenFor('iris')).toBeNull();
     expect(useAuthStore.getState().userInfo).toBeNull();
   });
 

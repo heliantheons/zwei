@@ -48,6 +48,6 @@ export async function updateUserPreferences(
 ): Promise<void> {
   await request<void>('/user/preference', {
     method: 'PUT',
-    body: JSON.stringify(preferences),
+    data: preferences,
   });
 }

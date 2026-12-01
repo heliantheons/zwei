@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, ScrollView, Image } from '@tarojs/components';
-import { ActionButton, ToastMessage } from '@/components/ui';
+import { ActionButton, BottomSheet, Icon, ToastMessage } from '@/components/ui';
 import { showMessage } from '@/stores';
 import Taro from '@tarojs/taro';
 import {
@@ -10,10 +10,15 @@ import {
   getSeasonName,
   getWeatherTheme,
   checkLocationAuth,
+  PRESET_CITIES,
+  getSavedManualCity,
+  saveManualCity,
+  clearManualCity,
   ContextResponse,
   RecommendResponse,
   LocationInfo,
   LocationAuthStatus,
+  PresetCity,
 } from '../../services/recommend';
 import {
   fetchAiRecommendations,
@@ -42,9 +47,11 @@ const ContextSkeleton = () => (
 const PermissionRequest = ({
   authStatus,
   onRetry,
+  onSelectCity,
 }: {
   authStatus: LocationAuthStatus;
   onRetry: () => void;
+  onSelectCity: () => void;
 }) => {
   const handleOpenSetting = async () => {
     try {
@@ -112,6 +119,13 @@ const PermissionRequest = ({
           授权位置
         </ActionButton>
       )}
+      <ActionButton
+        variant="secondary"
+        className="permission-btn mt-[20rpx]"
+        onClick={onSelectCity}
+      >
+        手动选择城市
+      </ActionButton>
 
       {/* 隐私提示 */}
       <View className="permission-privacy">
@@ -237,6 +251,10 @@ const Recommend = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [locationAuthStatus, setLocationAuthStatus] =
     useState<LocationAuthStatus>('not_determined');
+  const [cityPickerVisible, setCityPickerVisible] = useState(false);
+  const [selectedCity, setSelectedCity] = useState<PresetCity | null>(() =>
+    getSavedManualCity()
+  );
 
   // AI 推荐相关状态
   const [aiRecommendations, setAiRecommendations] =
@@ -337,11 +355,64 @@ const Recommend = () => {
       return;
     }
 
+    const savedCity = getSavedManualCity();
+    if (savedCity) {
+      const manualLoc: LocationInfo = {
+        latitude: savedCity.latitude,
+        longitude: savedCity.longitude,
+      };
+      setSelectedCity(savedCity);
+      setLocation(manualLoc);
+      await fetchContext(manualLoc);
+      return;
+    }
+
     const loc = await fetchLocation();
     if (loc) {
       await fetchContext(loc);
     }
   }, [ensureLogin, fetchLocation, fetchContext]);
+
+  // 手动选择城市（不依赖 GPS 定位授权）
+  const handleSelectManualCity = useCallback(
+    async (city: PresetCity) => {
+      setCityPickerVisible(false);
+      saveManualCity(city);
+      setSelectedCity(city);
+      clearCache();
+      setAiRecommendations(null);
+      setKeepRecipeIds(new Set());
+      setNewRecipeIds(new Set());
+
+      const manualLoc: LocationInfo = {
+        latitude: city.latitude,
+        longitude: city.longitude,
+      };
+      setLocation(manualLoc);
+
+      const loggedIn = await ensureLogin();
+      if (!loggedIn) {
+        setError('登录失败，请稍后重试');
+        setErrorType('auth');
+        setState('error');
+        return;
+      }
+      await fetchContext(manualLoc);
+    },
+    [ensureLogin, fetchContext]
+  );
+
+  // 清除手动城市并重新尝试 GPS 定位
+  const handleUseCurrentLocation = useCallback(async () => {
+    setCityPickerVisible(false);
+    clearManualCity();
+    setSelectedCity(null);
+    clearCache();
+    setAiRecommendations(null);
+    setKeepRecipeIds(new Set());
+    setNewRecipeIds(new Set());
+    await init();
+  }, [init]);
 
   // 刷新
   const refresh = useCallback(async () => {
@@ -585,8 +656,58 @@ const Recommend = () => {
     return <ContextSkeleton />;
   }
 
+  const cityPickerSheet = (
+    <BottomSheet
+      open={cityPickerVisible}
+      title="选择所在城市"
+      onClose={() => setCityPickerVisible(false)}
+    >
+      <View className="flex flex-col gap-[24rpx] pb-[16rpx]">
+        <View
+          className="flex items-center justify-between rounded-[16rpx] bg-surface px-[24rpx] py-[20rpx]"
+          onClick={handleUseCurrentLocation}
+        >
+          <View className="flex items-center gap-[12rpx]">
+            <Text className="text-[28rpx]">📍</Text>
+            <Text className="text-[28rpx] font-medium text-ink">
+              重新获取当前定位
+            </Text>
+          </View>
+          <Icon name="chevron-right" size={16} color="#999999" />
+        </View>
+        <View className="grid grid-cols-3 gap-[16rpx]">
+          {PRESET_CITIES.map(city => {
+            const isActive = selectedCity?.name === city.name;
+            return (
+              <View
+                key={city.name}
+                className={`flex items-center justify-center rounded-[16rpx] border border-solid py-[18rpx] text-[26rpx] ${
+                  isActive
+                    ? 'border-primary bg-primary/10 font-semibold text-primary'
+                    : 'border-line bg-white text-ink'
+                }`}
+                onClick={() => handleSelectManualCity(city)}
+              >
+                <Text>{city.name}</Text>
+              </View>
+            );
+          })}
+        </View>
+      </View>
+    </BottomSheet>
+  );
+
   if (state === 'permission') {
-    return <PermissionRequest authStatus={locationAuthStatus} onRetry={init} />;
+    return (
+      <>
+        <PermissionRequest
+          authStatus={locationAuthStatus}
+          onRetry={handleUseCurrentLocation}
+          onSelectCity={() => setCityPickerVisible(true)}
+        />
+        {cityPickerSheet}
+      </>
+    );
   }
 
   if (state === 'error') {
@@ -611,11 +732,18 @@ const Recommend = () => {
           <View className="weather-card">
             {/* 顶部：位置 + 时间 */}
             <View className="card-header">
-              <Text className="location">
-                🍳 {context.location?.city || '未知位置'}
-                {context.location?.district &&
-                  ` · ${context.location.district}`}
-              </Text>
+              <View
+                className="location flex items-center gap-[8rpx]"
+                onClick={() => setCityPickerVisible(true)}
+              >
+                <Text>
+                  📍{' '}
+                  {context.location?.city || selectedCity?.name || '选择城市'}
+                  {context.location?.district &&
+                    ` · ${context.location.district}`}
+                </Text>
+                <Icon name="chevron-down" size={14} color="#666666" />
+              </View>
               {context.time && (
                 <Text className="datetime">
                   {getDayOfWeekName(context.time.day_of_week)}{' '}
@@ -908,6 +1036,7 @@ const Recommend = () => {
         {/* 底部间距 */}
         <View className="bottom-spacer" />
       </ScrollView>
+      {cityPickerSheet}
     </View>
   );
 };

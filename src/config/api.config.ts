@@ -1,30 +1,51 @@
 /**
- * API 配置文件
+ * API 与认证配置
  *
- * 环境变量配置说明：
- * - 通过 .env.development / .env.production 文件配置
- * - 使用 --mode 参数指定环境模式（如：--mode development）
- * - 只有以 TARO_APP_ 开头的环境变量会被嵌入到客户端代码中
- *
- * 参考文档：
- * - https://docs.taro.zone/docs/envs
- * - https://docs.taro.zone/docs/env-mode-config
+ * 环境变量说明（仅 TARO_APP_ 前缀会被注入客户端）：
+ * - TARO_APP_API_AMBROSIA_URL: Ambrosia 业务 API 根地址
+ * - TARO_APP_API_AEGIS_URL:    Aegis 认证与用户资料 API 根地址
+ * - TARO_APP_API_CHAOS_URL:    Chaos 文件与聚合服务 API 根地址
+ * - TARO_APP_UPLOAD_URL:       头像上传接口地址
+ * - TARO_APP_AEGIS_CLIENT_ID:  Aegis OAuth 2.1 客户端 ID
  */
 
 export interface ApiConfigExport {
-  API_BASE_URL: string;
+  AMBROSIA_API_URL: string;
+  AEGIS_API_URL: string;
+  CHAOS_API_URL: string;
+  UPLOAD_API_URL: string;
+  AEGIS_CLIENT_ID: string;
+  AEGIS_REDIRECT_URI: string;
+  AEGIS_AMBROSIA_AUDIENCE: string;
+  AEGIS_IRIS_AUDIENCE: string;
   API_TIMEOUT: number;
   API_RETRIES: number;
 }
 
-// 网关公开的 Ambrosia API 根路径。业务请求只传资源路径，不再携带服务名前缀。
-export const API_ENDPOINT =
+export const AMBROSIA_API_ENDPOINT =
   process.env.TARO_APP_API_AMBROSIA_URL ||
   'https://ambrosia.heliannuuthus.com/api';
 
+export const AEGIS_API_ENDPOINT =
+  process.env.TARO_APP_API_AEGIS_URL || 'https://aegis.heliannuuthus.com/api';
+
+export const CHAOS_API_ENDPOINT =
+  process.env.TARO_APP_API_CHAOS_URL || 'https://chaos.heliannuuthus.com/api';
+
 const apiConfigExport: ApiConfigExport = {
-  // Taro 会自动将 .env.* 文件中 TARO_APP_* 开头的变量注入到 process.env
-  API_BASE_URL: process.env.TARO_APP_API_BASE_URL || API_ENDPOINT,
+  AMBROSIA_API_URL: AMBROSIA_API_ENDPOINT,
+  AEGIS_API_URL: AEGIS_API_ENDPOINT,
+  CHAOS_API_URL: CHAOS_API_ENDPOINT,
+  UPLOAD_API_URL:
+    process.env.TARO_APP_UPLOAD_URL ||
+    `${AMBROSIA_API_ENDPOINT.replace(/\/$/, '')}/upload/image`,
+  AEGIS_CLIENT_ID: process.env.TARO_APP_AEGIS_CLIENT_ID || 'zwei',
+  AEGIS_REDIRECT_URI:
+    process.env.TARO_APP_AEGIS_REDIRECT_URI ||
+    'https://zwei.heliannuuthus.com/auth/callback',
+  AEGIS_AMBROSIA_AUDIENCE:
+    process.env.TARO_APP_AEGIS_AMBROSIA_AUDIENCE || 'ambrosia',
+  AEGIS_IRIS_AUDIENCE: process.env.TARO_APP_AEGIS_IRIS_AUDIENCE || 'iris',
   API_TIMEOUT: 10000,
   API_RETRIES: 3,
 };

@@ -2,7 +2,7 @@
   "miniprogramRoot": "dist/weapp/",
   "projectname": "择味",
   "description": "烹饪项目",
-  "appid": "ttae6ed8d3300d352501",
+  "appid": "touristappid",
   "setting": {
     "urlCheck": true,
     "es6": true,

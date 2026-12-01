@@ -19,6 +19,7 @@ Zwei 是基于 Taro 4、React 18、TypeScript 和 Tailwind CSS 的多端菜品�
 - `src/components/`：跨页面复用的业务组件（如 `RecipeCard`、`Typewriter`）。
 - `src/platform/`：微信、支付宝、抖音三端平台适配层（能力矩阵、IdP 映射、登录凭证、用户资料、手机号授权、定位降级）。页面与服务不得直接散落 `Taro.getEnv()` 分支。
 - `src/stores/`：Zustand 状态仓库（`authStore`、`cookingListStore`、`messageStore`）及 Taro Storage 适配器。
+- `src/config/api.config.ts`：多服务配置入口，分离 Ambrosia 业务 API（`TARO_APP_API_AMBROSIA_URL`）与 Aegis 认证/资料 API（`TARO_APP_API_AEGIS_URL`），并支持通过 `TARO_APP_AEGIS_CLIENT_ID` 覆写客户端 ID。
 - `src/services/`：API 请求与业务数据层，统一通过 `src/services/api.ts`（单飞 401 刷新 + 仅重试网络/5xx 错误）发起请求，不要在页面组件中散落底层请求。
 - `src/utils/`：无业务状态的纯工具函数。
 - `scripts/setup-env.js`：开发环境配置生成脚本，不提交密钥或平台私密配置。

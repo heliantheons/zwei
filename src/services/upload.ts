@@ -10,13 +10,13 @@ export interface UploadImageResponse {
 }
 
 /**
- * 上传头像（后端从认证 token 获取 openid 生成路径）
+ * 上传头像（可通过 TARO_APP_UPLOAD_URL 指定上传网关地址）
  */
 export async function uploadAvatar(filePath: string): Promise<string> {
   try {
-    const token = useAuthStore.getState().accessToken || '';
+    const token = useAuthStore.getState().getAccessTokenFor('ambrosia') || '';
     const uploadRes = await Taro.uploadFile({
-      url: `${apiConfig.API_BASE_URL.replace(/\/$/, '')}/upload/image`,
+      url: apiConfig.UPLOAD_API_URL,
       filePath,
       name: 'file',
       formData: {
@@ -30,6 +30,10 @@ export async function uploadAvatar(filePath: string): Promise<string> {
     if (uploadRes.statusCode >= 200 && uploadRes.statusCode < 300) {
       const data = JSON.parse(uploadRes.data) as UploadImageResponse;
       return data.url;
+    }
+
+    if (uploadRes.statusCode === 404) {
+      throw new Error('头像上传服务尚未开放，请稍后再试');
     }
 
     throw new Error(`上传失败: ${uploadRes.statusCode}`);

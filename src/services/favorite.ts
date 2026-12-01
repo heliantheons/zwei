@@ -36,7 +36,7 @@ export interface BatchCheckResponse {
 export async function addFavorite(recipeId: string): Promise<FavoriteResponse> {
   return request<FavoriteResponse>('/user/favorites', {
     method: 'POST',
-    body: JSON.stringify({ recipe_id: recipeId }),
+    data: { recipe_id: recipeId },
   });
 }
 
@@ -76,7 +76,7 @@ export async function batchCheckFavorites(
 ): Promise<string[]> {
   const res = await request<BatchCheckResponse>('/user/favorites/batch-check', {
     method: 'POST',
-    body: JSON.stringify({ recipe_ids: recipeIds }),
+    data: { recipe_ids: recipeIds },
   });
   return res.favorited_ids;
 }

@@ -43,7 +43,7 @@ describe('platform adapter', () => {
   it('maps weapp, alipay, and tt environments and capabilities accurately', () => {
     mockState.env = 'WEAPP';
     expect(getPlatform()).toBe('weapp');
-    expect(getPlatformIdP()).toBe('wechat:mp');
+    expect(getPlatformIdP()).toBe('wxmp');
     expect(getPlatformCapabilities()).toMatchObject({
       supportsChooseAvatar: true,
       supportsOpenData: true,
@@ -53,7 +53,7 @@ describe('platform adapter', () => {
 
     mockState.env = 'ALIPAY';
     expect(getPlatform()).toBe('alipay');
-    expect(getPlatformIdP()).toBe('alipay:mp');
+    expect(getPlatformIdP()).toBe('almp');
     expect(getPlatformCapabilities()).toMatchObject({
       supportsChooseAvatar: true,
       supportsOpenData: false,
@@ -63,7 +63,7 @@ describe('platform adapter', () => {
 
     mockState.env = 'TT';
     expect(getPlatform()).toBe('tt');
-    expect(getPlatformIdP()).toBe('tt:mp');
+    expect(getPlatformIdP()).toBe('ttmp');
     expect(getPlatformCapabilities()).toMatchObject({
       supportsChooseAvatar: false,
       supportsOpenData: false,
