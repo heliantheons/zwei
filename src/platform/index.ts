@@ -1,7 +1,7 @@
 import Taro from '@tarojs/taro';
 
 export type PlatformType = 'weapp' | 'alipay' | 'tt' | 'h5' | 'unknown';
-export type PlatformIdP = 'wechat:mp' | 'alipay:mp' | 'tt:mp';
+export type PlatformIdP = 'wxmp' | 'almp' | 'ttmp';
 export type PhoneAuthMode = 'direct' | 'alipay-two-step' | 'unsupported';
 export type LocationAuthStatus = 'authorized' | 'denied' | 'not_determined';
 
@@ -82,13 +82,13 @@ export function getPlatformIdP(
 ): PlatformIdP {
   switch (platform) {
     case 'weapp':
-      return 'wechat:mp';
+      return 'wxmp';
     case 'alipay':
-      return 'alipay:mp';
+      return 'almp';
     case 'tt':
-      return 'tt:mp';
+      return 'ttmp';
     default:
-      return 'wechat:mp';
+      return 'wxmp';
   }
 }
 

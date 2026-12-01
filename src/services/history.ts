@@ -26,7 +26,7 @@ export async function addViewHistory(
 ): Promise<HistoryResponse> {
   return request<HistoryResponse>('/user/history', {
     method: 'POST',
-    body: JSON.stringify({ recipe_id: recipeId }),
+    data: { recipe_id: recipeId },
   });
 }
 

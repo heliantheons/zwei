@@ -1,4 +1,9 @@
-export { useAuthStore, type UserInfo, type TokenPayload } from './authStore';
+export {
+  useAuthStore,
+  type TokenAudience,
+  type UserInfo,
+  type TokenPayload,
+} from './authStore';
 export {
   useCookingListStore,
   COOKING_LIST_KEY,

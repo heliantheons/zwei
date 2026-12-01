@@ -28,6 +28,40 @@ describe('services/api', () => {
     useAuthStore.getState().clearAuth();
   });
 
+  it('routes aegis requests with iris audience token and ambrosia requests with ambrosia token', async () => {
+    useAuthStore.getState().setAudienceTokens('ambrosia', {
+      access_token: 'ambrosia-tok',
+      refresh_token: 'ambrosia-ref',
+      token_type: 'Bearer',
+      expires_in: 7200,
+    });
+    useAuthStore.getState().setAudienceTokens('iris', {
+      access_token: 'iris-tok',
+      refresh_token: 'iris-ref',
+      token_type: 'Bearer',
+      expires_in: 7200,
+    });
+
+    mockState.request.mockImplementation(
+      async (opts: { url: string; header?: Record<string, string> }) => ({
+        statusCode: 200,
+        data: { url: opts.url, auth: opts.header?.Authorization },
+      })
+    );
+
+    const ambrosiaRes = await request<{ url: string; auth: string }>(
+      '/recipes'
+    );
+    expect(ambrosiaRes.url).toContain('ambrosia.heliannuuthus.com/api/recipes');
+    expect(ambrosiaRes.auth).toBe('Bearer ambrosia-tok');
+
+    const aegisRes = await request<{ url: string; auth: string }>('/profile', {
+      service: 'aegis',
+    });
+    expect(aegisRes.url).toContain('aegis.heliannuuthus.com/api/profile');
+    expect(aegisRes.auth).toBe('Bearer iris-tok');
+  });
+
   it('does not retry 4xx business errors', async () => {
     mockState.request.mockResolvedValue({
       statusCode: 400,
@@ -40,8 +74,8 @@ describe('services/api', () => {
     expect(mockState.request).toHaveBeenCalledTimes(1);
   });
 
-  it('refreshes token once for concurrent 401 requests and retries both on success', async () => {
-    useAuthStore.getState().setTokens({
+  it('refreshes token once against Aegis /token with client_id for concurrent 401 requests', async () => {
+    useAuthStore.getState().setAudienceTokens('ambrosia', {
       access_token: 'expired-token',
       refresh_token: 'valid-refresh',
       token_type: 'Bearer',
@@ -49,10 +83,18 @@ describe('services/api', () => {
     });
 
     let refreshCount = 0;
+    let refreshBody = '';
+    let refreshUrl = '';
     mockState.request.mockImplementation(
-      async (opts: { url: string; header?: Record<string, string> }) => {
+      async (opts: {
+        url: string;
+        data?: string;
+        header?: Record<string, string>;
+      }) => {
         if (opts.url.endsWith('/token')) {
           refreshCount += 1;
+          refreshUrl = opts.url;
+          refreshBody = String(opts.data || '');
           await new Promise(resolve => setTimeout(resolve, 20));
           return {
             statusCode: 200,
@@ -74,18 +116,21 @@ describe('services/api', () => {
     );
 
     const [resA, resB] = await Promise.all([
-      request<{ ok: boolean }>('/stats', { retries: 1 }),
-      request<{ ok: boolean }>('/user/profile', { retries: 1 }),
+      request<{ ok: boolean }>('/user/favorites', { retries: 1 }),
+      request<{ ok: boolean }>('/user/history', { retries: 1 }),
     ]);
 
     expect(resA.ok).toBe(true);
     expect(resB.ok).toBe(true);
     expect(refreshCount).toBe(1);
+    expect(refreshUrl).toContain('aegis.heliannuuthus.com/api/token');
+    expect(refreshBody).toContain('client_id=zwei');
+    expect(refreshBody).toContain('grant_type=refresh_token');
     expect(useAuthStore.getState().accessToken).toBe('fresh-token');
   });
 
   it('rejects all concurrent 401 waiters when single-flight refresh fails', async () => {
-    useAuthStore.getState().setTokens({
+    useAuthStore.getState().setAudienceTokens('ambrosia', {
       access_token: 'expired-token',
       refresh_token: 'invalid-refresh',
       token_type: 'Bearer',
@@ -103,8 +148,8 @@ describe('services/api', () => {
     });
 
     const results = await Promise.allSettled([
-      request('/stats', { retries: 1 }),
-      request('/user/profile', { retries: 1 }),
+      request('/user/favorites', { retries: 1 }),
+      request('/user/history', { retries: 1 }),
     ]);
 
     expect(refreshCount).toBe(1);

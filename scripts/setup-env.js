@@ -17,7 +17,6 @@ const mode = process.argv[2] || 'development';
 
 function getLocalIP() {
   try {
-    // macOS
     try {
       return execSync('ipconfig getifaddr en0', {
         encoding: 'utf8',
@@ -30,7 +29,6 @@ function getLocalIP() {
           stdio: 'pipe',
         }).trim();
       } catch {
-        // Linux
         return execSync("hostname -I | awk '{print $1}'", {
           encoding: 'utf8',
           stdio: 'pipe',
@@ -43,7 +41,10 @@ function getLocalIP() {
 }
 
 const localIP = getLocalIP();
-const apiBaseURL = `http://${localIP}:18000/api`;
+const ambrosiaUrl =
+  process.env.TARO_APP_API_AMBROSIA_URL || `http://${localIP}:18000/api`;
+const aegisUrl =
+  process.env.TARO_APP_API_AEGIS_URL || `http://${localIP}:18001/api`;
 
 const envContent = `# 自动生成的 ${mode} 环境配置文件
 # 此文件由 scripts/setup-env.js 自动生成，请勿手动编辑
@@ -54,11 +55,13 @@ const envContent = `# 自动生成的 ${mode} 环境配置文件
 # - 通过 --mode 参数指定环境模式
 # - 参考：https://docs.taro.zone/docs/envs
 
-TARO_APP_API_BASE_URL=${apiBaseURL}
+TARO_APP_API_AMBROSIA_URL=${ambrosiaUrl}
+TARO_APP_API_AEGIS_URL=${aegisUrl}
 `;
 
 const envFile = `.env.${mode}`;
 fs.writeFileSync(envFile, envContent, 'utf8');
 
 console.log(`✓ 已生成 ${envFile}`);
-console.log(`  TARO_APP_API_BASE_URL: ${apiBaseURL}`);
+console.log(`  TARO_APP_API_AMBROSIA_URL: ${ambrosiaUrl}`);
+console.log(`  TARO_APP_API_AEGIS_URL:    ${aegisUrl}`);
