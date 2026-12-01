@@ -1,4 +1,3 @@
-// @ts-ignore - defineAppConfig 是 Taro 编译时宏，运行时不存在
 export default defineAppConfig({
   pages: [
     'pages/index/index',

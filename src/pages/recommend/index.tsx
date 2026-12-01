@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, ScrollView, Image } from '@tarojs/components';
-import { AtButton, AtMessage } from 'taro-ui';
+import { ActionButton, ToastMessage } from '@/components/ui';
+import { showMessage } from '@/stores';
 import Taro from '@tarojs/taro';
 import {
   getFuzzyLocation,
@@ -95,17 +96,21 @@ const PermissionRequest = ({
 
       {/* 授权按钮 */}
       {isDenied ? (
-        <AtButton
-          type="primary"
+        <ActionButton
+          variant="primary"
           className="permission-btn"
           onClick={handleOpenSetting}
         >
           去设置开启
-        </AtButton>
+        </ActionButton>
       ) : (
-        <AtButton type="primary" className="permission-btn" onClick={onRetry}>
+        <ActionButton
+          variant="primary"
+          className="permission-btn"
+          onClick={onRetry}
+        >
           授权位置
-        </AtButton>
+        </ActionButton>
       )}
 
       {/* 隐私提示 */}
@@ -286,36 +291,35 @@ const Recommend = () => {
       setState('success');
       setError('');
       setErrorType('general');
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const errorMsg = err instanceof Error ? err.message : '';
       console.error('[Context] 获取失败:', err);
 
-      // 检查是否是登录过期
-      if (err.message?.includes('登录') || err.message?.includes('401')) {
+      if (errorMsg.includes('登录') || errorMsg.includes('401')) {
         try {
           console.log('[Context] 尝试重新登录...');
           await wxLogin();
-          // 重新请求
           const result = await getContext(loc);
           setContext(result);
           setState('success');
           setError('');
           return;
-        } catch (retryErr: any) {
+        } catch (retryErr: unknown) {
           console.error('[Context] 重试失败:', retryErr);
           setError('登录失败，请重试');
           setErrorType('auth');
           setState('error');
         }
       } else if (
-        err.message?.includes('网络') ||
-        err.message?.includes('timeout') ||
-        err.message?.includes('请求失败')
+        errorMsg.includes('网络') ||
+        errorMsg.includes('timeout') ||
+        errorMsg.includes('请求失败')
       ) {
         setError('网络连接失败，请检查网络后重试');
         setErrorType('network');
         setState('error');
       } else {
-        setError(err.message || '获取信息失败，请稍后重试');
+        setError(errorMsg || '获取信息失败，请稍后重试');
         setErrorType('general');
         setState('error');
       }
@@ -352,7 +356,7 @@ const Recommend = () => {
       const result = await getContext(location);
       setContext(result);
       Taro.showToast({ title: '刷新成功', icon: 'success' });
-    } catch (err: any) {
+    } catch {
       // 尝试重新登录后再试一次
       try {
         await wxLogin();
@@ -387,11 +391,12 @@ const Recommend = () => {
         Taro.showToast({ title: '登录失败', icon: 'none' });
         return false;
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       Taro.hideLoading();
       console.error('[Recommend] 登录失败:', err);
+      const errorMsg = err instanceof Error ? err.message : '登录失败，请重试';
       Taro.showToast({
-        title: err.message || '登录失败，请重试',
+        title: errorMsg,
         icon: 'none',
         duration: 2000,
       });
@@ -423,7 +428,7 @@ const Recommend = () => {
         // 确保登录
         try {
           await ensureLogin();
-        } catch (err) {
+        } catch {
           console.log('[AI Recommend] 登录验证失败，继续生成');
         }
 
@@ -471,24 +476,24 @@ const Recommend = () => {
         });
 
         setAiLoading(false);
-        Taro.atMessage({ message: '✨ 推荐已更新', type: 'success' });
+        showMessage({ message: '✨ 推荐已更新', type: 'success' });
         // 只有首次生成时滚动到结果区域
         if (!isRefresh) {
           setTimeout(() => {
             Taro.pageScrollTo({ scrollTop: 500, duration: 300 });
           }, 100);
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error('[AI Recommend] 生成失败:', err);
         setAiLoading(false);
 
-        let errorMessage = '生成失败，请重试';
-        if (err.message) {
-          errorMessage = err.message;
-        }
+        const errorMessage =
+          err instanceof Error && err.message
+            ? err.message
+            : '生成失败，请重试';
 
         setAiError(errorMessage);
-        Taro.atMessage({ message: errorMessage, type: 'error' });
+        showMessage({ message: errorMessage, type: 'error' });
       }
     },
     [
@@ -509,7 +514,9 @@ const Recommend = () => {
 
   // 保存 location 的 ref，供 useDidShow 使用
   const locationRef = React.useRef(location);
-  locationRef.current = location;
+  useEffect(() => {
+    locationRef.current = location;
+  }, [location]);
 
   // 恢复缓存状态
   const restoreCacheState = useCallback(() => {
@@ -588,7 +595,7 @@ const Recommend = () => {
 
   return (
     <View className="recommend-page">
-      <AtMessage />
+      <ToastMessage />
       <ScrollView
         className="recommend-container"
         scrollY

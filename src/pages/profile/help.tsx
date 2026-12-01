@@ -1,6 +1,6 @@
 import { View, Text } from '@tarojs/components';
 import Taro from '@tarojs/taro';
-import { AtIcon } from 'taro-ui';
+import { Icon } from '@/components/ui';
 import './help.scss';
 
 const FEEDBACK_EMAIL = 'zwei@heliannuuthus.com';
@@ -33,7 +33,7 @@ const Help = () => {
         {/* 插图区域 */}
         <View className="illustration">
           <View className="icon-wrapper">
-            <AtIcon value="mail" size="48" color="#E8503A" />
+            <Icon name="mail" size={48} color="#E8503A" />
           </View>
         </View>
 
@@ -46,14 +46,14 @@ const Help = () => {
         {/* 邮箱卡片 */}
         <View className="email-card" onClick={handleCopyEmail}>
           <View className="email-icon">
-            <AtIcon value="mail" size="24" color="#E8503A" />
+            <Icon name="mail" size={24} color="#E8503A" />
           </View>
           <View className="email-content">
             <Text className="email-label">发送邮件至</Text>
             <Text className="email-address">{FEEDBACK_EMAIL}</Text>
           </View>
           <View className="copy-btn">
-            <AtIcon value="link" size="18" color="#999" />
+            <Icon name="link" size={18} color="#999" />
             <Text className="copy-text">复制</Text>
           </View>
         </View>

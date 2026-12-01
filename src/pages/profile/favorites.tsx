@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { View, Text, Image, ScrollView } from '@tarojs/components';
 import Taro from '@tarojs/taro';
-import { AtIcon, AtLoadMore } from 'taro-ui';
+import { Icon, Spinner } from '@/components/ui';
 import { getFavorites, FavoriteListItem } from '../../services/favorite';
 import { isLoggedIn } from '../../services/user';
 import { getCategoryLabel, getCategoryColor } from '../../utils/category';
@@ -57,6 +57,7 @@ const FavoritesPage = () => {
 
   useEffect(() => {
     loadFavorites();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 页面显示时刷新（从详情页返回可能状态变化）
@@ -85,7 +86,7 @@ const FavoritesPage = () => {
     return (
       <View className="favorites-page">
         <View className="empty-state">
-          <AtIcon value="heart" size="64" color="#ddd" />
+          <Icon name="heart" size={64} color="#ddd" />
           <Text className="empty-text">登录后查看收藏</Text>
           <View
             className="login-btn"
@@ -102,7 +103,7 @@ const FavoritesPage = () => {
   if (loading) {
     return (
       <View className="favorites-page">
-        <AtLoadMore status="loading" />
+        <Spinner mode="center" content="加载中..." />
       </View>
     );
   }
@@ -112,7 +113,7 @@ const FavoritesPage = () => {
     return (
       <View className="favorites-page">
         <View className="empty-state">
-          <AtIcon value="heart" size="64" color="#ddd" />
+          <Icon name="heart" size={64} color="#ddd" />
           <Text className="empty-text">暂无收藏</Text>
           <Text className="empty-hint">在菜谱详情页点击收藏按钮即可添加</Text>
         </View>
@@ -146,7 +147,7 @@ const FavoritesPage = () => {
                 />
               ) : (
                 <View className="favorite-image-placeholder">
-                  <AtIcon value="image" size="32" color="#ccc" />
+                  <Icon name="image" size={32} color="#ccc" />
                 </View>
               )}
 
@@ -174,7 +175,7 @@ const FavoritesPage = () => {
                   )}
                   {item.recipe?.total_time_minutes && (
                     <View className="favorite-time">
-                      <AtIcon value="clock" size="12" color="#999" />
+                      <Icon name="clock" size={12} color="#999" />
                       <Text className="time-text">
                         {item.recipe.total_time_minutes}分钟
                       </Text>
@@ -184,14 +185,14 @@ const FavoritesPage = () => {
               </View>
 
               <View className="favorite-arrow">
-                <AtIcon value="chevron-right" size="18" color="#ccc" />
+                <Icon name="chevron-right" size={18} color="#ccc" />
               </View>
             </View>
           ))}
         </View>
 
         {/* 加载状态 */}
-        {loadingMore && <AtLoadMore status="loading" />}
+        {loadingMore && <Spinner mode="center" content="加载中..." />}
 
         {!hasMore && favorites.length > 0 && (
           <View className="no-more">

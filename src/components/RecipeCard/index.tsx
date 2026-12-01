@@ -1,6 +1,6 @@
 import { View, Text, Image, ScrollView } from '@tarojs/components';
 import Taro from '@tarojs/taro';
-import { AtRate } from 'taro-ui';
+import { Rate } from '@/components/ui';
 import { getCategoryColor, getCategoryLabel } from '../../utils/category';
 import './index.scss';
 
@@ -106,7 +106,7 @@ const RecipeCard: React.FC<RecipeCardProps> = ({
           {/* 难度和时间 */}
           <View className="card-info-row">
             <View className="card-difficulty">
-              <AtRate value={safeRecipe.difficulty} max={5} size={10} />
+              <Rate value={safeRecipe.difficulty} max={5} size={10} />
             </View>
             {safeRecipe.total_time_minutes && (
               <View className="card-time">
@@ -196,7 +196,7 @@ const RecipeCard: React.FC<RecipeCardProps> = ({
           {/* 难度 - 始终显示 */}
           <View className="card-meta-item">
             <Text className="meta-label">难度：</Text>
-            <AtRate value={safeRecipe.difficulty} max={5} size={8} />
+            <Rate value={safeRecipe.difficulty} max={5} size={8} />
           </View>
 
           {/* 标签 - 可滚动显示所有 */}

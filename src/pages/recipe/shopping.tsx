@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { View, Text, ScrollView, Image, Canvas } from '@tarojs/components';
 import Taro from '@tarojs/taro';
-import { AtIcon, AtActivityIndicator } from 'taro-ui';
+import { Icon, Spinner } from '@/components/ui';
+import { useCookingListStore } from '@/stores';
 import { getRecipeDetail, RecipeDetail } from '../../services/recipe';
 import {
   getIngredientCategory,
@@ -10,14 +11,6 @@ import {
   type IngredientCategory,
 } from '../../utils/ingredient';
 import './shopping.scss';
-
-const COOKING_LIST_KEY = 'cooking_list';
-
-interface CookingListItem {
-  id: string;
-  name: string;
-  servings: number;
-}
 
 interface IngredientSource {
   recipeName: string;
@@ -38,15 +31,6 @@ interface GroupedIngredients {
   items: MergedIngredient[];
   allChecked: boolean;
 }
-
-const getCookingList = (): CookingListItem[] => {
-  try {
-    const data = Taro.getStorageSync(COOKING_LIST_KEY);
-    return data ? JSON.parse(data) : [];
-  } catch {
-    return [];
-  }
-};
 
 // 环形进度条组件 - 使用 Canvas 实现圆角端点
 const ProgressRing = ({
@@ -153,7 +137,8 @@ const ShoppingPage = () => {
 
   useEffect(() => {
     const loadRecipeDetails = async () => {
-      const cookingList = getCookingList();
+      useCookingListStore.getState().hydrate();
+      const cookingList = useCookingListStore.getState().items;
 
       if (cookingList.length === 0) {
         setLoading(false);
@@ -412,7 +397,7 @@ const ShoppingPage = () => {
     return (
       <View className="shopping-page">
         <View className="loading-container">
-          <AtActivityIndicator mode="center" content="正在整理购物清单..." />
+          <Spinner mode="center" content="正在整理购物清单..." />
         </View>
       </View>
     );
@@ -519,7 +504,7 @@ const ShoppingPage = () => {
                   <View
                     className={`group-arrow ${isCollapsed ? '' : 'expanded'}`}
                   >
-                    <AtIcon value="chevron-down" size="16" color="#999" />
+                    <Icon name="chevron-down" size={16} color="#999" />
                   </View>
                 </View>
               </View>
@@ -552,7 +537,7 @@ const ShoppingPage = () => {
                           }}
                         >
                           {isChecked && (
-                            <AtIcon value="check" size="14" color="#fff" />
+                            <Icon name="check" size={14} color="#fff" />
                           )}
                         </View>
                         <View className="ingredient-info">
