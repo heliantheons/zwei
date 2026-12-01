@@ -210,10 +210,6 @@
     }
 
     .recipe-difficulty {
-      .at-rate {
-        display: flex;
-        align-items: center;
-      }
     }
 
     .recipe-tags {
@@ -661,29 +657,6 @@
       transform: scale(0.9);
     }
   }
-
-  .at-badge {
-    .at-badge__num {
-      background: #ff4757;
-      color: #fff;
-      font-size: 22rpx;
-      min-width: 36rpx;
-      height: 36rpx;
-      line-height: 36rpx;
-      padding: 0 10rpx;
-      border-radius: 18rpx;
-      top: -10rpx;
-      right: -10rpx;
-      font-weight: 600;
-      border: 3rpx solid $bg-white;
-      text-align: center;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-sizing: border-box;
-      box-shadow: 0 4rpx 12rpx rgba(255, 71, 87, 0.4);
-    }
-  }
 }
 
 @keyframes float-in {
@@ -694,30 +667,6 @@
   100% {
     opacity: 1;
     transform: translateY(0) scale(1);
-  }
-}
-
-// 覆盖 taro-ui 搜索栏样式
-.at-search-bar {
-  background: transparent !important;
-  padding: 0 !important;
-  border: none !important;
-
-  &::after {
-    display: none !important;
-  }
-
-  .at-search-bar__input-cnt {
-    background: $bg-color !important;
-    border-radius: 40rpx !important;
-    border: none !important;
-  }
-
-  .at-search-bar__action {
-    color: $primary-color !important;
-    background: transparent !important;
-    font-size: 28rpx !important;
-    padding: 0 16rpx !important;
   }
 }
 

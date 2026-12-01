@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { View, Text, Image, Swiper, SwiperItem } from '@tarojs/components';
-import { AtIcon } from 'taro-ui';
+import { Icon } from '@/components/ui';
 import Taro from '@tarojs/taro';
 import { getBanners, getHotRecipes, BannerItem } from '../../services/home';
 import { RecipeListItem } from '../../services/recipe';
@@ -143,7 +143,7 @@ const Index = () => {
             <Text className="banner-main-title">今天吃什么？</Text>
             <Text className="banner-subtitle">为你精选今日美食</Text>
             <View className="banner-button" onClick={navigateToRecommend}>
-              <AtIcon value="lightning-bolt" size="16" color="#fff" />
+              <Icon name="lightning-bolt" size={16} color="#fff" />
               <Text className="banner-button-text">查看推荐</Text>
             </View>
           </View>
@@ -174,7 +174,7 @@ const Index = () => {
               className="section-more"
               onClick={() => Taro.switchTab({ url: '/pages/recipe/index' })}
             >
-              更多 <AtIcon value="chevron-right" size="14" color="#999" />
+              更多 <Icon name="chevron-right" size={14} color="#999" />
             </Text>
           </View>
           <View className="recipe-grid">

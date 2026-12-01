@@ -1,7 +1,14 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { View, Text, ScrollView, Image, RichText } from '@tarojs/components';
 import Taro from '@tarojs/taro';
-import { AtMessage, AtRate, AtTimeline, AtFloatLayout } from 'taro-ui';
+import {
+  BottomSheet,
+  Rate,
+  Timeline,
+  ToastMessage,
+  type TimelineColor,
+} from '@/components/ui';
+import { showMessage } from '@/stores';
 import { getRecipeDetail, RecipeDetail } from '../../services/recipe';
 import { checkFavorite, toggleFavorite } from '../../services/favorite';
 import { addViewHistory } from '../../services/history';
@@ -10,16 +17,10 @@ import { getCategoryColor, getCategoryLabel } from '../../utils/category';
 import { getIngredientCategory } from '../../utils/ingredient';
 import starFilledIcon from '../../assets/icons/star-filled.svg';
 import starOutlineIcon from '../../assets/icons/star-outline.svg';
-// 组件样式通过 babel-plugin-import 自动按需导入
 import './detail.scss';
 
-// 步骤颜色配置 - AtTimeline 支持的颜色
-const STEP_COLORS: Array<'blue' | 'green' | 'red' | 'yellow'> = [
-  'blue',
-  'green',
-  'red',
-  'yellow',
-];
+// 步骤颜色配置
+const STEP_COLORS: TimelineColor[] = ['blue', 'green', 'red', 'yellow'];
 
 // 骨架屏组件
 const DetailSkeleton = () => (
@@ -128,7 +129,7 @@ const RecipeDetailPage = () => {
     } catch (error) {
       console.error('加载菜谱详情失败:', error);
       setLoading(false);
-      Taro.atMessage({
+      showMessage({
         message: '加载菜谱详情失败',
         type: 'error',
       });
@@ -203,7 +204,7 @@ const RecipeDetailPage = () => {
 
   return (
     <View className="recipe-detail-page">
-      <AtMessage />
+      <ToastMessage />
       <ScrollView className="detail-scroll" scrollY>
         {/* 菜谱图片 */}
         {recipe.image_path ? (
@@ -235,7 +236,7 @@ const RecipeDetailPage = () => {
             <View className="title-right">
               <View className="meta-item">
                 <Text className="meta-label">难度：</Text>
-                <AtRate value={recipe.difficulty} max={5} size={12} />
+                <Rate value={recipe.difficulty} max={5} size={12} />
               </View>
               <View className="meta-item">
                 <Text className="meta-label">分量：</Text>
@@ -353,13 +354,13 @@ const RecipeDetailPage = () => {
             )}
           </View>
           <View className="steps-timeline">
-            <AtTimeline items={timelineItems} />
+            <Timeline items={timelineItems} />
           </View>
         </View>
 
         {/* 小贴士浮层 */}
-        <AtFloatLayout
-          isOpened={showTips}
+        <BottomSheet
+          open={showTips}
           title="📝 烹饪小贴士"
           onClose={() => setShowTips(false)}
         >
@@ -371,7 +372,7 @@ const RecipeDetailPage = () => {
               </View>
             ))}
           </View>
-        </AtFloatLayout>
+        </BottomSheet>
 
         {/* 底部间距 */}
         <View className="bottom-spacer" />

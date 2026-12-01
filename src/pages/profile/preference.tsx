@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { View, Text, Button } from '@tarojs/components';
 import Taro from '@tarojs/taro';
-import { AtIcon } from 'taro-ui';
+import { Icon, type IconName } from '@/components/ui';
 import {
   getOptions,
   getUserPreferences,
@@ -122,7 +122,7 @@ const Preference = () => {
       items: OptionItemWithSelected[],
       type: 'flavors' | 'taboos' | 'allergies',
       title: string,
-      icon: string
+      icon: IconName
     ) => {
       if (!items || items.length === 0) {
         return null;
@@ -132,7 +132,7 @@ const Preference = () => {
         <View className="preference-section">
           <View className="section-header">
             <View className="section-title-wrapper">
-              <AtIcon value={icon} size="18" color="#E8503A" />
+              <Icon name={icon} size={18} color="#E8503A" />
               <Text className="section-title">{title}</Text>
             </View>
             <Text className="section-count">
@@ -148,7 +148,7 @@ const Preference = () => {
               >
                 <Text className="option-label">{item.label}</Text>
                 {item.selected && (
-                  <AtIcon value="check" size="14" color="#E8503A" />
+                  <Icon name="check" size={14} color="#E8503A" />
                 )}
               </View>
             ))}

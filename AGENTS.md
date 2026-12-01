@@ -1,53 +1,62 @@
 # Zwei
 
-Zwei 是基于 Taro 4、React 和 TypeScript 的多端菜品推荐应用，默认面向抖音小程序；微信、支付宝和 H5 构建作为按需兼容目标。
+Zwei 是基于 Taro 4、React 18、TypeScript 和 Tailwind CSS 的多端菜品推荐小程序，**微信、支付宝、抖音三端小程序同等支持**，并保留 H5 兼容构建。
 
 ## 技术栈
 
-- Taro 4.1.8
-- React 18
-- TypeScript
-- Taro UI
-- Sass
-- pnpm
+- Taro 4.3.3（Webpack 5）
+- React 18 + TypeScript（`strict: true`，路径别名 `@/*`）
+- Tailwind CSS v3 + `weapp-tailwindcss` v4（自动转译 `.wxss` / `.acss` / `.ttss` 与 `rem -> rpx`）+ Sass
+- Zustand（轻量全局状态管理 + Taro Storage 持久化）
+- 自研三端轻量 UI 原语（`src/components/ui/`，零外部组件库依赖）
+- ESLint 9 Flat Config + Prettier 3 + Vitest
+- Node 24 + pnpm 11
+
+## 目录结构与项目边界
+
+- `src/pages/`：页面级业务模块。
+- `src/components/ui/`：三端通用轻量基础组件（`Icon`、`Rate`、`Spinner`、`ToastMessage`、`BottomSheet`、`Timeline`、`SearchBar`、`Badge`、`ActionButton`）。
+- `src/components/`：跨页面复用的业务组件（如 `RecipeCard`、`Typewriter`）。
+- `src/platform/`：微信、支付宝、抖音三端平台适配层（能力矩阵、IdP 映射、登录凭证、用户资料、手机号授权、定位降级）。页面与服务不得直接散落 `Taro.getEnv()` 分支。
+- `src/stores/`：Zustand 状态仓库（`authStore`、`cookingListStore`、`messageStore`）及 Taro Storage 适配器。
+- `src/services/`：API 请求与业务数据层，统一通过 `src/services/api.ts`（单飞 401 刷新 + 仅重试网络/5xx 错误）发起请求，不要在页面组件中散落底层请求。
+- `src/utils/`：无业务状态的纯工具函数。
+- `scripts/setup-env.js`：开发环境配置生成脚本，不提交密钥或平台私密配置。
 
 ## 常用命令
 
 ```bash
 pnpm install
-pnpm dev          # 默认启动抖音小程序开发构建
-pnpm dev:tt
-pnpm dev:weapp
-pnpm dev:alipay
-pnpm dev:h5
-pnpm build        # 默认构建抖音小程序
-pnpm build:tt
+pnpm dev              # 默认启动抖音小程序开发构建
+pnpm dev:weapp        # 微信小程序开发构建
+pnpm dev:alipay       # 支付宝小程序开发构建
+pnpm dev:tt           # 抖音小程序开发构建
+pnpm dev:h5           # H5 开发构建
+
+pnpm build            # 顺序构建微信 + 支付宝 + 抖音三端生产包（CI 门禁）
 pnpm build:weapp
 pnpm build:alipay
+pnpm build:tt
 pnpm build:h5
-pnpm type:check
-pnpm format:check
+
+pnpm lint             # ESLint 检查（--max-warnings=0）
+pnpm type:check       # TypeScript 严格类型检查
+pnpm format:check     # Prettier 格式检查
+pnpm test             # Vitest 单元测试
 ```
-
-## 项目边界
-
-- `src/pages/` 存放页面级业务模块。
-- `src/components/` 存放跨页面复用组件。
-- `src/services/` 负责 API 调用，不要在页面组件中散落底层请求。
-- `src/utils/` 存放无业务状态的通用工具。
-- `src/types/` 维护共享 TypeScript 类型。
-- 环境配置通过 `scripts/setup-env.js` 和现有变量约定生成，不提交密钥或平台私密配置。
 
 ## 开发规则
 
-- 抖音小程序是默认开发与 CI/CD 目标；调整默认平台时同步修改 scripts、workflow 和 README。
-- 平台专属 API 必须隔离，并为其他保留平台提供明确降级行为。
-- 推荐、菜谱和用户偏好数据通过 service 层访问，保持加载、失败和空状态完整。
-- UI 改动同时考虑小程序安全区、窄屏、触摸目标和弱网场景。
+- **三端同等门禁**：微信（`weapp`）、支付宝（`alipay`）、抖音（`tt`）均为一等公民，改动需保证三端都能通过生产构建。
+- **平台差异收口**：所有平台专属 API、权限范围和交互差异必须收口在 `src/platform/`，并为其他平台提供明确降级行为。
+- **样式规范**：优先使用 Tailwind CSS 工具类（配合 `clsx` 静态类名，避免动态拼接半截类名），禁用 `preflight` 以避免小程序选择器兼容问题。
+- **数据与状态**：跨页面共享状态放 `src/stores/`，接口调用放 `src/services/`，保持加载、失败和空状态完整。
+- **移动端体验**：UI 改动同时考虑小程序安全区、窄屏、触摸目标和弱网场景。
 
 ## 验证 Checklist
 
-1. 运行 `pnpm type:check`。
-2. 运行 `pnpm format:check`。
-3. 至少执行受影响平台的开发或生产构建。
-4. 涉及平台配置时检查抖音默认路径，并确认其他平台脚本仍可手动运行。
+1. 运行 `pnpm lint`。
+2. 运行 `pnpm type:check`。
+3. 运行 `pnpm format:check`。
+4. 运行 `pnpm test`。
+5. 运行 `pnpm build`（验证微信、支付宝、抖音三端生产构建全部通过）。

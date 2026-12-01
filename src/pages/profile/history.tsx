@@ -1,7 +1,13 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { View, Text, Image, ScrollView, ITouchEvent } from '@tarojs/components';
+import {
+  View,
+  Text,
+  Image,
+  ScrollView,
+  type CommonEvent,
+} from '@tarojs/components';
 import Taro from '@tarojs/taro';
-import { AtIcon, AtLoadMore } from 'taro-ui';
+import { Icon, Spinner } from '@/components/ui';
 import {
   getViewHistory,
   HistoryListItem,
@@ -43,7 +49,7 @@ const HistoryPage = () => {
   void total;
 
   // 长按进入管理模式
-  const handleLongPressStart = useCallback((e: ITouchEvent) => {
+  const handleLongPressStart = useCallback((e: CommonEvent) => {
     e.stopPropagation();
     longPressTimer.current = setTimeout(() => {
       Taro.vibrateShort({ type: 'medium' });
@@ -96,6 +102,7 @@ const HistoryPage = () => {
 
   useEffect(() => {
     loadHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   Taro.useDidShow(() => {
@@ -281,7 +288,7 @@ const HistoryPage = () => {
     return (
       <View className="history-page">
         <View className="loading-wrapper">
-          <AtLoadMore status="loading" />
+          <Spinner mode="center" content="加载中..." />
         </View>
       </View>
     );
@@ -451,7 +458,7 @@ const HistoryPage = () => {
                             className={`item-checkbox ${isSelected ? 'checked' : ''}`}
                           >
                             {isSelected && (
-                              <AtIcon value="check" size="12" color="#fff" />
+                              <Icon name="check" size={12} color="#fff" />
                             )}
                           </View>
                         )}
@@ -468,7 +475,7 @@ const HistoryPage = () => {
           ))}
         </View>
 
-        {loadingMore && <AtLoadMore status="loading" />}
+        {loadingMore && <Spinner mode="center" content="加载中..." />}
 
         {!hasMore && history.length > 0 && (
           <View className="no-more">
@@ -487,7 +494,7 @@ const HistoryPage = () => {
               className={`select-all-checkbox ${selectedIds.size === history.length ? 'checked' : ''}`}
             >
               {selectedIds.size === history.length && (
-                <AtIcon value="check" size="12" color="#fff" />
+                <Icon name="check" size={12} color="#fff" />
               )}
             </View>
             <Text className="select-all-text">全选</Text>

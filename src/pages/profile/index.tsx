@@ -1,14 +1,15 @@
 import { useState, useEffect, useCallback } from 'react';
 import { View, Text, OpenData, Image } from '@tarojs/components';
 import Taro from '@tarojs/taro';
-import { AtIcon } from 'taro-ui';
+import { Icon } from '@/components/ui';
+import { getPlatformCapabilities } from '@/platform';
+import { useAuthStore, useCookingListStore } from '@/stores';
 import {
   wxLogin,
   logout,
   isLoggedIn,
   fetchProfile,
   fetchStats,
-  UserInfo,
 } from '../../services/user';
 import footprintIcon from '../../assets/icons/footprint.svg';
 import cartIcon from '../../assets/icons/cart.svg';
@@ -23,11 +24,14 @@ interface Stats {
 
 const Profile = () => {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
-  const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
-  const [stats, setStats] = useState<Stats>({
+  const userInfo = useAuthStore(state => state.userInfo);
+  const setUserInfo = useAuthStore(state => state.setUserInfo);
+  const cookingListCount = useCookingListStore(state => state.items.length);
+  const hydrateCookingList = useCookingListStore(state => state.hydrate);
+  const platformCaps = getPlatformCapabilities();
+  const [stats, setStats] = useState<Omit<Stats, 'cookingList'>>({
     favorites: 0,
     history: 0,
-    cookingList: 0,
   });
 
   // 自动静默登录
@@ -53,7 +57,7 @@ const Profile = () => {
     } finally {
       setIsLoggingIn(false);
     }
-  }, []);
+  }, [setUserInfo]);
 
   useEffect(() => {
     autoSilentLogin();
@@ -61,33 +65,20 @@ const Profile = () => {
 
   // 加载统计数据
   const loadStats = useCallback(async () => {
+    hydrateCookingList();
     if (!isLoggedIn()) {
-      setStats({ favorites: 0, history: 0, cookingList: 0 });
+      setStats({ favorites: 0, history: 0 });
       return;
     }
 
-    // 获取收藏和浏览历史数（从后端）
     const backendStats = await fetchStats();
     if (backendStats) {
-      setStats(prev => ({
-        ...prev,
+      setStats({
         favorites: backendStats.favorites,
         history: backendStats.history,
-      }));
+      });
     }
-
-    // 获取购物清单数（从本地存储）
-    try {
-      const cookingListData = Taro.getStorageSync('cooking_list');
-      const cookingList = cookingListData ? JSON.parse(cookingListData) : [];
-      setStats(prev => ({
-        ...prev,
-        cookingList: Array.isArray(cookingList) ? cookingList.length : 0,
-      }));
-    } catch {
-      setStats(prev => ({ ...prev, cookingList: 0 }));
-    }
-  }, []);
+  }, [hydrateCookingList]);
 
   useEffect(() => {
     loadStats();
@@ -95,6 +86,7 @@ const Profile = () => {
 
   // 当页面显示时刷新数据
   Taro.useDidShow(async () => {
+    hydrateCookingList();
     if (isLoggedIn()) {
       const profile = await fetchProfile();
       if (profile) {
@@ -102,7 +94,7 @@ const Profile = () => {
       }
       loadStats();
     } else {
-      setStats({ favorites: 0, history: 0, cookingList: 0 });
+      setStats({ favorites: 0, history: 0 });
     }
   });
 
@@ -120,7 +112,7 @@ const Profile = () => {
     } finally {
       setIsLoggingIn(false);
     }
-  }, [isLoggingIn]);
+  }, [isLoggingIn, setUserInfo]);
 
   const navigateToSettings = () => {
     Taro.navigateTo({ url: '/pages/profile/settings' });
@@ -134,15 +126,15 @@ const Profile = () => {
         if (res.confirm) {
           logout();
           setUserInfo(null);
-          setStats({ favorites: 0, history: 0, cookingList: 0 });
+          setStats({ favorites: 0, history: 0 });
         }
       },
     });
-  }, []);
+  }, [setUserInfo]);
 
   // 预览头像
   const handlePreviewAvatar = useCallback(
-    (e: any) => {
+    (e: { stopPropagation: () => void }) => {
       e.stopPropagation();
       if (userInfo?.avatar) {
         Taro.previewImage({
@@ -169,11 +161,11 @@ const Profile = () => {
                       mode="aspectFill"
                       className="avatar-img"
                     />
-                  ) : Taro.getEnv() === Taro.ENV_TYPE.WEAPP ? (
+                  ) : platformCaps.supportsOpenData ? (
                     <OpenData type="userAvatarUrl" />
                   ) : (
                     <View className="avatar-placeholder-inner">
-                      <AtIcon value="user" size="48" color="#ccc" />
+                      <Icon name="user" size={48} color="#ccc" />
                     </View>
                   )}
                 </View>
@@ -185,9 +177,9 @@ const Profile = () => {
                   </View>
                   <Text className="user-greeting">点击查看并编辑个人资料</Text>
                 </View>
-                <AtIcon
-                  value="chevron-right"
-                  size="20"
+                <Icon
+                  name="chevron-right"
+                  size={20}
                   color="rgba(255,255,255,0.6)"
                 />
               </View>
@@ -195,7 +187,7 @@ const Profile = () => {
           ) : (
             <View className="user-login-row" onClick={handleLogin}>
               <View className="user-avatar-placeholder">
-                <AtIcon value="user" size="36" color="#ccc" />
+                <Icon name="user" size={36} color="#ccc" />
               </View>
               <View className="login-info">
                 <Text className="login-title">点击登录账户</Text>
@@ -244,9 +236,9 @@ const Profile = () => {
           >
             <View className="stat-icon-wrapper">
               <Image src={cartIcon} className="stat-icon" />
-              {stats.cookingList > 0 && (
+              {cookingListCount > 0 && (
                 <View className="stat-badge">
-                  {stats.cookingList > 99 ? '99+' : stats.cookingList}
+                  {cookingListCount > 99 ? '99+' : cookingListCount}
                 </View>
               )}
             </View>
@@ -263,11 +255,11 @@ const Profile = () => {
           >
             <View className="menu-item-left">
               <View className="menu-icon-wrapper">
-                <AtIcon value="help" size="20" color="#E8503A" />
+                <Icon name="help" size={20} color="#E8503A" />
               </View>
               <Text className="menu-title">帮助与反馈</Text>
             </View>
-            <AtIcon value="chevron-right" size="16" color="#ccc" />
+            <Icon name="chevron-right" size={16} color="#ccc" />
           </View>
           <View
             className="menu-item"
@@ -282,11 +274,11 @@ const Profile = () => {
           >
             <View className="menu-item-left">
               <View className="menu-icon-wrapper">
-                <AtIcon value="alert-circle" size="20" color="#E8503A" />
+                <Icon name="alert-circle" size={20} color="#E8503A" />
               </View>
               <Text className="menu-title">关于我们</Text>
             </View>
-            <AtIcon value="chevron-right" size="16" color="#ccc" />
+            <Icon name="chevron-right" size={16} color="#ccc" />
           </View>
         </View>
       </View>

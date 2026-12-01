@@ -122,11 +122,6 @@
       font-size: 22rpx;
       color: #333;
     }
-
-    .at-rate {
-      display: flex;
-      align-items: center;
-    }
   }
 }
 
@@ -369,61 +364,6 @@
 
 .steps-timeline {
   padding: 0 8rpx;
-
-  .at-timeline {
-    padding: 0;
-
-    .at-timeline-item {
-      padding-bottom: 40rpx;
-
-      &:last-child {
-        padding-bottom: 0;
-
-        .at-timeline-item__tail {
-          display: none;
-        }
-      }
-    }
-
-    .at-timeline-item__tail {
-      left: 22rpx;
-      border-left: 3rpx dashed $border-color;
-      background: none;
-    }
-
-    .at-timeline-item__dot {
-      width: 44rpx;
-      height: 44rpx;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.1);
-      border: none;
-
-      &::after {
-        content: '';
-        width: 16rpx;
-        height: 16rpx;
-        background: $bg-white;
-        border-radius: 50%;
-      }
-    }
-
-    .at-timeline-item__content-item--title {
-      display: none;
-    }
-
-    .at-timeline-item__content {
-      margin-left: 24rpx;
-      padding: 24rpx;
-      background: $bg-white;
-      border-radius: 16rpx;
-      box-shadow: $card-shadow;
-      border: 1rpx solid $border-color;
-      margin-top: 0;
-    }
-  }
 }
 
 // 步骤内容

@@ -2,14 +2,15 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { View, Text, ScrollView, Image } from '@tarojs/components';
 import Taro from '@tarojs/taro';
 import {
-  AtSearchBar,
-  AtMessage,
-  AtActivityIndicator,
-  AtIcon,
-  AtBadge,
-  AtFloatLayout,
-  AtRate,
-} from 'taro-ui';
+  Badge,
+  BottomSheet,
+  Icon,
+  Rate,
+  SearchBar,
+  Spinner,
+  ToastMessage,
+} from '@/components/ui';
+import { showMessage, useCookingListStore } from '@/stores';
 import {
   getRecipes,
   getCategories,
@@ -19,25 +20,6 @@ import {
 import { getCategoryColor } from '../../utils/category';
 import checklistIcon from '../../assets/icons/checklist.svg';
 import './index.scss';
-
-// 存储 key
-const COOKING_LIST_KEY = 'cooking_list';
-
-// 菜单项类型
-interface CookingListItem {
-  id: string;
-  name: string;
-  description?: string;
-  image_path?: string;
-  category: string;
-  tags?: {
-    cuisines: string[];
-    flavors: string[];
-    scenes: string[];
-  };
-  servings: number;
-  addedAt: number;
-}
 
 // 辅助函数：将分组 tags 转为数组
 const flattenTags = (tags?: {
@@ -51,21 +33,6 @@ const flattenTags = (tags?: {
     ...(tags.flavors || []),
     ...(tags.scenes || []),
   ];
-};
-
-// 获取今日菜单
-const getCookingList = (): CookingListItem[] => {
-  try {
-    const data = Taro.getStorageSync(COOKING_LIST_KEY);
-    return data ? JSON.parse(data) : [];
-  } catch {
-    return [];
-  }
-};
-
-// 保存今日菜单
-const saveCookingList = (items: CookingListItem[]) => {
-  Taro.setStorageSync(COOKING_LIST_KEY, JSON.stringify(items));
 };
 
 // 每个分类的数据状态
@@ -83,7 +50,14 @@ const Recipe = () => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [currentCategory, setCurrentCategory] = useState<string>('');
   const [searchValue, setSearchValue] = useState<string>('');
-  const [cookingList, setCookingList] = useState<CookingListItem[]>([]);
+  const cookingList = useCookingListStore(state => state.items);
+  const addCookingItem = useCookingListStore(state => state.addItem);
+  const removeCookingItem = useCookingListStore(state => state.removeItem);
+  const updateCookingServings = useCookingListStore(
+    state => state.updateServings
+  );
+  const clearCookingStore = useCookingListStore(state => state.clearList);
+  const hydrateCookingList = useCookingListStore(state => state.hydrate);
   const [showCookingList, setShowCookingList] = useState(false);
   const [scrollHeight, setScrollHeight] = useState<number>(0);
   const pageSize = 20;
@@ -103,9 +77,8 @@ const Recipe = () => {
 
   // 初始化加载今日菜单
   useEffect(() => {
-    const list = getCookingList();
-    setCookingList(list);
-  }, []);
+    hydrateCookingList();
+  }, [hydrateCookingList]);
 
   // 计算滚动区域高度
   useEffect(() => {
@@ -155,7 +128,7 @@ const Recipe = () => {
       Taro.setStorageSync('categories_cache', JSON.stringify(safeCategories));
     } catch (error) {
       console.error('加载分类失败:', error);
-      Taro.atMessage({
+      showMessage({
         message: '加载分类失败',
         type: 'error',
       });
@@ -205,7 +178,7 @@ const Recipe = () => {
       } catch (error) {
         console.error('加载菜谱失败:', error);
         updateCategoryData(category, { loading: false });
-        Taro.atMessage({
+        showMessage({
           message: '加载菜谱失败',
           type: 'error',
         });
@@ -301,47 +274,38 @@ const Recipe = () => {
   // 点击添加按钮，直接添加 1 份
   const handleAddClick = useCallback(
     (recipe: RecipeListItem) => {
-      const newItem: CookingListItem = {
-        id: recipe.id,
-        name: formatRecipeName(recipe.name),
-        description: recipe.description,
-        image_path: recipe.image_path,
-        category: recipe.category,
-        tags: recipe.tags,
-        servings: 1,
-        addedAt: Date.now(),
-      };
-      const newList = [...cookingList, newItem];
-      setCookingList(newList);
-      saveCookingList(newList);
+      addCookingItem(
+        {
+          id: recipe.id,
+          name: formatRecipeName(recipe.name),
+          description: recipe.description,
+          image_path: recipe.image_path,
+          category: recipe.category,
+          tags: recipe.tags,
+        },
+        1
+      );
     },
-    [cookingList, formatRecipeName]
+    [addCookingItem, formatRecipeName]
   );
 
   // 从菜单移除
   const removeFromList = useCallback(
     (recipeId: string) => {
-      const newList = cookingList.filter(item => item.id !== recipeId);
-      setCookingList(newList);
-      saveCookingList(newList);
+      removeCookingItem(recipeId);
     },
-    [cookingList]
+    [removeCookingItem]
   );
 
   // 更新菜单项份数（最多99份）
   const updateServings = useCallback(
     (recipeId: string, delta: number) => {
-      const newList = cookingList.map(item => {
-        if (item.id === recipeId) {
-          const newServings = Math.min(99, Math.max(1, item.servings + delta));
-          return { ...item, servings: newServings };
-        }
-        return item;
-      });
-      setCookingList(newList);
-      saveCookingList(newList);
+      const target = cookingList.find(item => item.id === recipeId);
+      if (!target) return;
+      const next = Math.min(99, Math.max(1, target.servings + delta));
+      updateCookingServings(recipeId, next - target.servings);
     },
-    [cookingList]
+    [cookingList, updateCookingServings]
   );
 
   // 清空今日菜单
@@ -351,11 +315,9 @@ const Recipe = () => {
       content: '确定要清空今日菜单吗？',
       success: res => {
         if (res.confirm) {
-          // 先关闭浮层，避免组件卸载时事件清理问题
           setShowCookingList(false);
           setTimeout(() => {
-            setCookingList([]);
-            saveCookingList([]);
+            clearCookingStore();
             Taro.showToast({
               title: '已清空',
               icon: 'success',
@@ -364,7 +326,7 @@ const Recipe = () => {
         }
       },
     });
-  }, []);
+  }, [clearCookingStore]);
   // 初始化加载
   useEffect(() => {
     loadCategories();
@@ -395,12 +357,12 @@ const Recipe = () => {
 
   return (
     <View className="recipe-page">
-      <AtMessage />
+      <ToastMessage />
 
       {/* 顶部搜索栏 */}
       <View className="header-section">
         <View className="search-wrapper">
-          <AtSearchBar
+          <SearchBar
             value={searchValue}
             onChange={handleSearchChange}
             onConfirm={() => {
@@ -458,7 +420,7 @@ const Recipe = () => {
           {currentCategoryData.loading &&
             currentCategoryData.recipes.length === 0 && (
               <View className="loading-container">
-                <AtActivityIndicator mode="center" content="加载中..." />
+                <Spinner mode="center" content="加载中..." />
               </View>
             )}
 
@@ -524,7 +486,7 @@ const Recipe = () => {
                         {/* 难度 */}
                         <View className="recipe-difficulty">
                           <Text className="meta-label">难度：</Text>
-                          <AtRate value={recipe.difficulty} max={5} size={8} />
+                          <Rate value={recipe.difficulty} max={5} size={8} />
                         </View>
                         {/* Tags */}
                         {recipe.tags && (
@@ -628,7 +590,7 @@ const Recipe = () => {
           {currentCategoryData.loading &&
             currentCategoryData.recipes.length > 0 && (
               <View className="list-footer loading">
-                <AtActivityIndicator size={24} />
+                <Spinner size={20} />
                 <Text className="footer-text">加载中</Text>
               </View>
             )}
@@ -649,17 +611,17 @@ const Recipe = () => {
           className="floating-cart-btn"
           onClick={() => setShowCookingList(true)}
         >
-          <AtBadge value={cookingList.length}>
+          <Badge value={cookingList.length}>
             <View className="cart-icon-wrapper">
               <Image src={checklistIcon} className="cart-icon" />
             </View>
-          </AtBadge>
+          </Badge>
         </View>
       )}
 
       {/* 今日菜单浮层 */}
-      <AtFloatLayout
-        isOpened={showCookingList}
+      <BottomSheet
+        open={showCookingList}
         onClose={() => setShowCookingList(false)}
       >
         <View className="cooking-list">
@@ -693,7 +655,7 @@ const Recipe = () => {
                   className="action-btn clear-btn"
                   onClick={clearCookingList}
                 >
-                  <AtIcon value="trash" size="16" color="#ff4d4f" />
+                  <Icon name="trash" size={16} color="#ff4d4f" />
                 </View>
               </View>
             )}
@@ -779,7 +741,7 @@ const Recipe = () => {
             </>
           )}
         </View>
-      </AtFloatLayout>
+      </BottomSheet>
     </View>
   );
 };

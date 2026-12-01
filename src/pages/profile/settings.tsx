@@ -2,13 +2,14 @@ import { useState, useEffect, useCallback } from 'react';
 import { View, Text, Button, Image, Input } from '@tarojs/components';
 import Taro from '@tarojs/taro';
 import type { ButtonProps, InputProps } from '@tarojs/components';
-import { AtIcon } from 'taro-ui';
+import { Icon } from '@/components/ui';
+import { getAlipayPhoneResponse, getPlatformCapabilities } from '@/platform';
+import { useAuthStore } from '@/stores';
 import {
   fetchProfile,
   updateProfile,
   updateIdpProfile,
   getUserProfileForTT,
-  UserInfo,
   isLoggedIn,
   getCurrentPlatformIdP,
 } from '../../services/user';
@@ -23,7 +24,9 @@ const GENDER_OPTIONS = [
 ];
 
 const Settings = () => {
-  const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
+  const userInfo = useAuthStore(state => state.userInfo);
+  const setUserInfo = useAuthStore(state => state.setUserInfo);
+  const platformCaps = getPlatformCapabilities();
   const [loading, setLoading] = useState(true);
   const [nicknameModalVisible, setNicknameModalVisible] = useState(false);
   const [nicknameInput, setNicknameInput] = useState('');
@@ -52,7 +55,7 @@ const Settings = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setUserInfo]);
 
   useEffect(() => {
     loadUserInfo();
@@ -60,7 +63,9 @@ const Settings = () => {
 
   // 处理选择头像（微信/支付宝小程序）
   // 支付宝小程序从基础库 2.9.29 开始也支持 chooseAvatar
-  const handleChooseAvatar: ButtonProps['onChooseAvatar'] = useCallback(
+  const handleChooseAvatar = useCallback<
+    NonNullable<ButtonProps['onChooseAvatar']>
+  >(
     async e => {
       const avatarUrl = e.detail.avatarUrl;
       if (!avatarUrl) return;
@@ -93,7 +98,7 @@ const Settings = () => {
         Taro.showToast({ title: errorMsg, icon: 'none' });
       }
     },
-    [userInfo?.openid]
+    [userInfo?.openid, setUserInfo]
   );
 
   // 处理获取用户信息（抖音小程序）
@@ -106,15 +111,13 @@ const Settings = () => {
     try {
       Taro.showLoading({ title: '获取中...' });
 
-      const env = Taro.getEnv();
       let profileData: {
         nickname: string;
         avatar: string;
         gender?: 0 | 1 | 2;
       } | null = null;
 
-      if (env === Taro.ENV_TYPE.TT) {
-        // 抖音小程序
+      if (platformCaps.supportsUserProfileApi) {
         profileData = await getUserProfileForTT();
       } else {
         Taro.hideLoading();
@@ -162,7 +165,7 @@ const Settings = () => {
       const errorMsg = err instanceof Error ? err.message : '获取失败';
       Taro.showToast({ title: errorMsg, icon: 'none' });
     }
-  }, []);
+  }, [platformCaps.supportsUserProfileApi, setUserInfo]);
 
   // 页面显示时刷新用户信息
   Taro.useDidShow(async () => {
@@ -181,9 +184,12 @@ const Settings = () => {
   }, [userInfo?.nickname]);
 
   // 处理昵称输入
-  const handleNicknameInput: InputProps['onInput'] = useCallback(e => {
-    setNicknameInput(e.detail.value || '');
-  }, []);
+  const handleNicknameInput = useCallback<NonNullable<InputProps['onInput']>>(
+    e => {
+      setNicknameInput(e.detail.value || '');
+    },
+    []
+  );
 
   // 确认修改昵称
   const handleConfirmNickname = useCallback(async () => {
@@ -211,18 +217,17 @@ const Settings = () => {
       console.error('修改昵称失败:', err);
       Taro.showToast({ title: '修改失败', icon: 'none' });
     }
-  }, [nicknameInput, userInfo?.nickname]);
+  }, [nicknameInput, userInfo?.nickname, setUserInfo]);
 
   // 处理绑定手机号（微信/抖音小程序）
-  const handleBindPhone: ButtonProps['onGetPhoneNumber'] = useCallback(
+  const handleBindPhone = useCallback<
+    NonNullable<ButtonProps['onGetPhoneNumber']>
+  >(
     async e => {
-      const env = Taro.getEnv();
-      let phoneCode: string = '';
+      let phoneCode = '';
 
-      if (env === Taro.ENV_TYPE.WEAPP || env === Taro.ENV_TYPE.TT) {
-        // 微信/抖音小程序
+      if (platformCaps.phoneAuthMode === 'direct') {
         if (e.detail.errMsg !== 'getPhoneNumber:ok' || !e.detail.code) {
-          // 用户取消授权手机号，静默处理
           return;
         }
         phoneCode = e.detail.code;
@@ -240,11 +245,10 @@ const Settings = () => {
         }
         Taro.hideLoading();
         Taro.showToast({ title: '绑定成功', icon: 'success' });
-      } catch (err: any) {
+      } catch (err: unknown) {
         Taro.hideLoading();
         console.error('绑定手机号失败:', err);
-        // 优先使用错误信息，如果没有则根据关键词判断
-        const errorMsg = err?.message || '';
+        const errorMsg = err instanceof Error ? err.message : '';
         let msg = '绑定失败，请重试';
         if (errorMsg.includes('已绑定') || errorMsg.includes('phone_bound')) {
           msg = '该手机号已绑定其他账号';
@@ -256,56 +260,48 @@ const Settings = () => {
         Taro.showToast({ title: msg, icon: 'none' });
       }
     },
-    []
+    [platformCaps.phoneAuthMode, setUserInfo]
   );
 
   // 处理支付宝小程序手机号授权（两步流程）
-  const handleAlipayPhoneAuth = useCallback(async (e: any) => {
-    // 第一步：授权成功，调用 getPhoneNumber
-    if (!e.detail.authCode) {
-      // 用户取消授权，静默处理
-      return;
-    }
-
-    try {
-      Taro.showLoading({ title: '获取中...' });
-      // 支付宝小程序：授权后调用 getPhoneNumber
-      const phoneRes = await new Promise<any>((resolve, reject) => {
-        // @ts-ignore - Taro 可能没有完整的类型定义
-        Taro.getPhoneNumber({
-          success: resolve,
-          fail: reject,
-        });
-      });
-
-      if (!phoneRes || !phoneRes.response) {
-        Taro.hideLoading();
-        Taro.showToast({ title: '获取手机号失败', icon: 'none' });
+  const handleAlipayPhoneAuth = useCallback(
+    async (e: { detail?: { authCode?: string } }) => {
+      if (!e.detail?.authCode) {
         return;
       }
 
-      // 支付宝返回的是加密数据（response 字符串），需要传给后端解密
-      // 注意：支付宝的 response 是加密字符串，不是 code
-      const idp = getCurrentPlatformIdP();
-      const profile = await updateIdpProfile(idp, phoneRes.response);
-      if (profile) {
-        setUserInfo(profile);
+      try {
+        Taro.showLoading({ title: '获取中...' });
+        const encryptedResponse = await getAlipayPhoneResponse();
+
+        if (!encryptedResponse) {
+          Taro.hideLoading();
+          Taro.showToast({ title: '获取手机号失败', icon: 'none' });
+          return;
+        }
+
+        const idp = getCurrentPlatformIdP();
+        const profile = await updateIdpProfile(idp, encryptedResponse);
+        if (profile) {
+          setUserInfo(profile);
+        }
+        Taro.hideLoading();
+        Taro.showToast({ title: '绑定成功', icon: 'success' });
+      } catch (err: unknown) {
+        Taro.hideLoading();
+        console.error('绑定手机号失败:', err);
+        const errorMsg = err instanceof Error ? err.message : '';
+        let msg = '绑定失败，请重试';
+        if (errorMsg.includes('已绑定') || errorMsg.includes('phone_bound')) {
+          msg = '该手机号已绑定其他账号';
+        } else if (errorMsg && errorMsg !== '请求失败') {
+          msg = errorMsg;
+        }
+        Taro.showToast({ title: msg, icon: 'none' });
       }
-      Taro.hideLoading();
-      Taro.showToast({ title: '绑定成功', icon: 'success' });
-    } catch (err: any) {
-      Taro.hideLoading();
-      console.error('绑定手机号失败:', err);
-      const errorMsg = err?.message || '';
-      let msg = '绑定失败，请重试';
-      if (errorMsg.includes('已绑定') || errorMsg.includes('phone_bound')) {
-        msg = '该手机号已绑定其他账号';
-      } else if (errorMsg && errorMsg !== '请求失败') {
-        msg = errorMsg;
-      }
-      Taro.showToast({ title: msg, icon: 'none' });
-    }
-  }, []);
+    },
+    [setUserInfo]
+  );
 
   // 处理解绑手机号
   const handleUnbindPhone = useCallback(async () => {
@@ -327,17 +323,20 @@ const Settings = () => {
       }
       Taro.hideLoading();
       Taro.showToast({ title: '解绑成功', icon: 'success' });
-    } catch (err: any) {
-      // 用户取消操作（点击取消或蒙层）
-      if (err.errMsg?.includes('cancel')) {
+    } catch (err: unknown) {
+      const errObj = err as { errMsg?: string; message?: string };
+      if (errObj?.errMsg?.includes('cancel')) {
         return;
       }
       Taro.hideLoading();
       console.error('解绑手机号失败:', err);
-      const errorMsg = err?.message || '解绑失败，请重试';
+      const errorMsg =
+        err instanceof Error
+          ? err.message
+          : errObj?.message || '解绑失败，请重试';
       Taro.showToast({ title: errorMsg, icon: 'none' });
     }
-  }, []);
+  }, [setUserInfo]);
 
   // 处理选择性别
   const handleSelectGender = useCallback(
@@ -362,7 +361,7 @@ const Settings = () => {
       }
       setGenderPickerVisible(false);
     },
-    [userInfo?.gender]
+    [userInfo?.gender, setUserInfo]
   );
 
   // 获取性别显示文本
@@ -386,9 +385,7 @@ const Settings = () => {
       <View className="settings-section">
         <View className="section-item">
           <Text className="item-label">头像</Text>
-          {Taro.getEnv() === Taro.ENV_TYPE.WEAPP ||
-          Taro.getEnv() === Taro.ENV_TYPE.ALIPAY ? (
-            // 微信/支付宝小程序：使用 chooseAvatar（支付宝从基础库 2.9.29 开始支持）
+          {platformCaps.supportsChooseAvatar ? (
             <Button
               className="avatar-btn"
               openType="chooseAvatar"
@@ -403,19 +400,18 @@ const Settings = () => {
                   />
                 ) : (
                   <View className="avatar-placeholder">
-                    <AtIcon value="user" size="24" color="#ccc" />
+                    <Icon name="user" size={24} color="#ccc" />
                   </View>
                 )}
-                <AtIcon
-                  value="chevron-right"
-                  size="18"
+                <Icon
+                  name="chevron-right"
+                  size={18}
                   color="#ccc"
                   className="arrow-icon"
                 />
               </View>
             </Button>
           ) : (
-            // 抖音小程序：点击获取用户信息
             <View
               className="avatar-wrapper"
               onClick={handleGetUserProfile}
@@ -429,12 +425,12 @@ const Settings = () => {
                 />
               ) : (
                 <View className="avatar-placeholder">
-                  <AtIcon value="user" size="24" color="#ccc" />
+                  <Icon name="user" size={24} color="#ccc" />
                 </View>
               )}
-              <AtIcon
-                value="chevron-right"
-                size="18"
+              <Icon
+                name="chevron-right"
+                size={18}
                 color="#ccc"
                 className="arrow-icon"
               />
@@ -445,27 +441,24 @@ const Settings = () => {
 
       {/* 基本信息 */}
       <View className="settings-section">
-        {Taro.getEnv() === Taro.ENV_TYPE.WEAPP ||
-        Taro.getEnv() === Taro.ENV_TYPE.ALIPAY ? (
-          // 微信/支付宝小程序：点击打开编辑弹窗（支付宝从基础库 2.9.29 开始支持 type="nickname"）
+        {platformCaps.supportsNicknameInput ? (
           <View className="section-item" onClick={handleOpenNicknameModal}>
             <Text className="item-label">昵称</Text>
             <View className="item-value-wrapper">
               <Text className="item-value">
                 {userInfo?.nickname || '未设置'}
               </Text>
-              <AtIcon value="chevron-right" size="18" color="#ccc" />
+              <Icon name="chevron-right" size={18} color="#ccc" />
             </View>
           </View>
         ) : (
-          // 抖音小程序：点击获取用户信息
           <View className="section-item" onClick={handleGetUserProfile}>
             <Text className="item-label">昵称</Text>
             <View className="item-value-wrapper">
               <Text className="item-value">
                 {userInfo?.nickname || '未设置'}
               </Text>
-              <AtIcon value="chevron-right" size="18" color="#ccc" />
+              <Icon name="chevron-right" size={18} color="#ccc" />
             </View>
           </View>
         )}
@@ -479,7 +472,7 @@ const Settings = () => {
             <Text className="item-value">
               {getGenderLabel(userInfo?.gender)}
             </Text>
-            <AtIcon value="chevron-right" size="18" color="#ccc" />
+            <Icon name="chevron-right" size={18} color="#ccc" />
           </View>
         </View>
 
@@ -491,10 +484,9 @@ const Settings = () => {
               <View className="phone-bound-tag">
                 <Text className="tag-text">已绑定</Text>
               </View>
-              <AtIcon value="chevron-right" size="18" color="#ccc" />
+              <Icon name="chevron-right" size={18} color="#ccc" />
             </View>
-          ) : Taro.getEnv() === Taro.ENV_TYPE.ALIPAY ? (
-            // 支付宝小程序：两步流程
+          ) : platformCaps.phoneAuthMode === 'alipay-two-step' ? (
             <Button
               className="bind-phone-btn"
               openType="getAuthorize"
@@ -502,17 +494,16 @@ const Settings = () => {
               onGetAuthorize={handleAlipayPhoneAuth}
             >
               <Text className="bind-text">绑定手机号</Text>
-              <AtIcon value="chevron-right" size="18" color="#E8503A" />
+              <Icon name="chevron-right" size={18} color="#E8503A" />
             </Button>
           ) : (
-            // 微信/抖音小程序：直接获取
             <Button
               className="bind-phone-btn"
               openType="getPhoneNumber"
               onGetPhoneNumber={handleBindPhone}
             >
               <Text className="bind-text">绑定手机号</Text>
-              <AtIcon value="chevron-right" size="18" color="#E8503A" />
+              <Icon name="chevron-right" size={18} color="#E8503A" />
             </Button>
           )}
         </View>
@@ -527,7 +518,7 @@ const Settings = () => {
           <Text className="item-label">偏好设置</Text>
           <View className="item-value-wrapper">
             <Text className="item-value">口味、忌口、过敏</Text>
-            <AtIcon value="chevron-right" size="18" color="#ccc" />
+            <Icon name="chevron-right" size={18} color="#ccc" />
           </View>
         </View>
       </View>
@@ -551,13 +542,7 @@ const Settings = () => {
                 onInput={handleNicknameInput}
                 focus={nicknameModalVisible}
               />
-              <Text className="modal-hint">
-                {Taro.getEnv() === Taro.ENV_TYPE.WEAPP
-                  ? '💡 点击输入框后选择「使用微信昵称」可快速填入'
-                  : Taro.getEnv() === Taro.ENV_TYPE.ALIPAY
-                    ? '💡 点击输入框后键盘上方会展示支付宝昵称，可直接选择'
-                    : '💡 请输入您的昵称'}
-              </Text>
+              <Text className="modal-hint">{platformCaps.nicknameHint}</Text>
             </View>
             <View className="modal-footer">
               <View
@@ -597,7 +582,7 @@ const Settings = () => {
               >
                 <Text className="action-sheet-text">{opt.label}</Text>
                 {userInfo?.gender === opt.value && (
-                  <AtIcon value="check" size="18" color="#E8503A" />
+                  <Icon name="check" size={18} color="#E8503A" />
                 )}
               </View>
             ))}
