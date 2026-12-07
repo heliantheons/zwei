@@ -2,8 +2,8 @@
  * 用户与认证服务（Aegis OAuth 2.1 + PKCE 与 Iris 资料端点）
  *
  * 认证协议：
- * 1. POST {AEGIS_API_URL}/authorize (PKCE S256 + multi-audience: ambrosia, iris) → 获取 aegis-session
- * 2. POST {AEGIS_API_URL}/login ({ connection: wxmp | almp | ttmp, proof: platformCode }) → 获取授权码
+ * 1. POST {AEGIS_API_URL}/authorize (PKCE S256 + multi-audience: ambrosia, iris) → 获取 Auth-Session 响应头
+ * 2. POST {AEGIS_API_URL}/login (Auth-Session Header + { connection: wxmp | almp | ttmp, proof: platformCode }) → 获取授权码
  * 3. POST {AEGIS_API_URL}/token (grant_type=authorization_code + code_verifier) → 换取双 audience Token
  *
  * 用户资料：
@@ -78,32 +78,6 @@ function getHeaderIgnoreCase(
       if (typeof value === 'string' && value.length > 0) {
         return value;
       }
-    }
-  }
-  return null;
-}
-
-function extractSessionCookie(
-  response: {
-    header?: Record<string, unknown>;
-    cookies?: string[];
-  },
-  cookieName = 'aegis-session'
-): string | null {
-  const candidates: string[] = [];
-  if (Array.isArray(response.cookies)) {
-    candidates.push(...response.cookies);
-  }
-  const setCookieHeader = getHeaderIgnoreCase(response.header, 'set-cookie');
-  if (setCookieHeader) {
-    candidates.push(setCookieHeader);
-  }
-
-  const matcher = new RegExp(`(?:^|[,;\\s])${cookieName}=([^;\\s,]+)`);
-  for (const raw of candidates) {
-    const match = matcher.exec(raw);
-    if (match?.[1]) {
-      return `${cookieName}=${match[1]}`;
     }
   }
   return null;
@@ -229,11 +203,12 @@ export async function wxLogin(): Promise<TokenResponse> {
     );
   }
 
-  const sessionCookie = extractSessionCookie(
-    authorizeRes as { header?: Record<string, unknown>; cookies?: string[] }
-  );
-  if (!sessionCookie) {
-    throw new Error('认证会话 Cookie 缺失，请检查 Aegis 会话配置');
+  const authSession = getHeaderIgnoreCase(
+    authorizeRes.header as Record<string, unknown> | undefined,
+    'auth-session'
+  )?.trim();
+  if (!authSession) {
+    throw new Error('认证会话标识缺失，请检查 Aegis Auth-Session 响应头配置');
   }
 
   // Step 2: 提交小程序平台凭证（wxmp / almp / ttmp）换取 Aegis 授权码
@@ -242,7 +217,7 @@ export async function wxLogin(): Promise<TokenResponse> {
     method: 'POST',
     header: {
       'Content-Type': 'application/json',
-      Cookie: sessionCookie,
+      'Auth-Session': authSession,
     },
     data: {
       connection,
