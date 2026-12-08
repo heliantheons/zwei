@@ -2,9 +2,8 @@
  * 用户与认证服务（Aegis OAuth 2.1 + PKCE 与 Iris 资料端点）
  *
  * 认证协议：
- * 1. POST {AEGIS_API_URL}/authorize (PKCE S256 + multi-audience: ambrosia, iris) → 获取 Auth-Session 响应头
- * 2. POST {AEGIS_API_URL}/login (Auth-Session Header + { connection: wxmp | almp | ttmp, proof: platformCode }) → 获取授权码
- * 3. POST {AEGIS_API_URL}/token (grant_type=authorization_code + code_verifier) → 换取双 audience Token
+ * 1. POST {AEGIS_API_URL}/idps/{wxmp|almp|ttmp} (PKCE S256 + multi-audience: ambrosia, iris) → 获取标准授权码
+ * 2. POST {AEGIS_API_URL}/token (grant_type=authorization_code + code_verifier) → 换取双 audience Token
  *
  * 用户资料：
  * - GET   {AEGIS_API_URL}/profile (Iris Bearer Token)
@@ -49,6 +48,11 @@ interface AegisProfileResponse {
 
 type AegisMultiAudienceTokenResponse = Record<string, TokenPayload>;
 
+interface AegisIDPExchangeResponse {
+  code: string;
+  state?: string;
+}
+
 function mapAegisProfile(
   profile: AegisProfileResponse,
   existing?: UserInfo | null
@@ -62,44 +66,6 @@ function mapAegisProfile(
     phone: profile.phone,
     gender: existing?.gender,
   };
-}
-
-function getHeaderIgnoreCase(
-  headers: Record<string, unknown> | undefined,
-  name: string
-): string | null {
-  if (!headers) return null;
-  const target = name.toLowerCase();
-  for (const [key, value] of Object.entries(headers)) {
-    if (key.toLowerCase() === target) {
-      if (Array.isArray(value)) {
-        return value.map(String).join('; ');
-      }
-      if (typeof value === 'string' && value.length > 0) {
-        return value;
-      }
-    }
-  }
-  return null;
-}
-
-function parseQueryParam(url: string, key: string): string | null {
-  const queryIndex = url.indexOf('?');
-  if (queryIndex < 0) return null;
-  const hashIndex = url.indexOf('#', queryIndex);
-  const query =
-    hashIndex >= 0
-      ? url.slice(queryIndex + 1, hashIndex)
-      : url.slice(queryIndex + 1);
-  for (const pair of query.split('&')) {
-    const eqIndex = pair.indexOf('=');
-    const rawKey = eqIndex >= 0 ? pair.slice(0, eqIndex) : pair;
-    if (decodeURIComponent(rawKey) === key) {
-      const rawVal = eqIndex >= 0 ? pair.slice(eqIndex + 1) : '';
-      return decodeURIComponent(rawVal.replace(/\+/g, ' '));
-    }
-  }
-  return null;
 }
 
 function extractErrorDescription(data: unknown, fallback: string): string {
@@ -174,15 +140,14 @@ export async function wxLogin(): Promise<TokenResponse> {
   const ambrosiaAud = apiConfig.AEGIS_AMBROSIA_AUDIENCE;
   const irisAud = apiConfig.AEGIS_IRIS_AUDIENCE;
 
-  // Step 1: 创建 Aegis 认证会话（申请 ambrosia + iris 双 audience）
-  const authorizeRes = await Taro.request({
-    url: aegisUrl('/authorize'),
+  // Step 1: 通过无状态 IDP 交换接口用小程序平台凭证换取标准 Aegis 授权码（申请 ambrosia + iris 双 audience）
+  const exchangeRes = await Taro.request({
+    url: aegisUrl(`/idps/${encodeURIComponent(connection)}`),
     method: 'POST',
     header: { 'Content-Type': 'application/json' },
     data: {
-      response_type: 'code',
       client_id: apiConfig.AEGIS_CLIENT_ID,
-      redirect_uri: apiConfig.AEGIS_REDIRECT_URI,
+      proof: platformCode,
       code_challenge: codeChallenge,
       code_challenge_method: 'S256',
       state,
@@ -194,72 +159,28 @@ export async function wxLogin(): Promise<TokenResponse> {
     timeout: apiConfig.API_TIMEOUT,
   });
 
-  if (authorizeRes.statusCode !== 300) {
+  if (exchangeRes.statusCode < 200 || exchangeRes.statusCode >= 300) {
     throw new Error(
       extractErrorDescription(
-        authorizeRes.data,
-        `创建认证会话失败 (${authorizeRes.statusCode})`
+        exchangeRes.data,
+        `平台身份验证失败 (${exchangeRes.statusCode})`
       )
     );
   }
 
-  const authSession = getHeaderIgnoreCase(
-    authorizeRes.header as Record<string, unknown> | undefined,
-    'auth-session'
-  )?.trim();
-  if (!authSession) {
-    throw new Error('认证会话标识缺失，请检查 Aegis Auth-Session 响应头配置');
-  }
-
-  // Step 2: 提交小程序平台凭证（wxmp / almp / ttmp）换取 Aegis 授权码
-  const loginRes = await Taro.request({
-    url: aegisUrl('/login'),
-    method: 'POST',
-    header: {
-      'Content-Type': 'application/json',
-      'Auth-Session': authSession,
-    },
-    data: {
-      connection,
-      proof: platformCode,
-    },
-    timeout: apiConfig.API_TIMEOUT,
-  });
-
-  if (loginRes.statusCode !== 300) {
-    throw new Error(
-      extractErrorDescription(
-        loginRes.data,
-        `平台身份验证失败 (${loginRes.statusCode})`
-      )
-    );
-  }
-
-  const location = getHeaderIgnoreCase(
-    loginRes.header as Record<string, unknown> | undefined,
-    'location'
-  );
-  if (!location) {
-    throw new Error('登录未返回授权回调地址');
-  }
-
-  const authCode = parseQueryParam(location, 'code');
-  const returnedState = parseQueryParam(location, 'state');
+  const exchangeData = exchangeRes.data as AegisIDPExchangeResponse | undefined;
+  const authCode = exchangeData?.code?.trim();
   if (!authCode) {
-    const authErr =
-      parseQueryParam(location, 'error_description') ||
-      parseQueryParam(location, 'error');
-    throw new Error(authErr || '未获取到 Aegis 授权码');
+    throw new Error('未获取到 Aegis 授权码');
   }
-  if (returnedState !== state) {
+  if (exchangeData?.state !== state) {
     throw new Error('登录状态校验失败，请重试');
   }
 
-  // Step 3: 用授权码 + PKCE code_verifier 换取双 audience Token
+  // Step 2: 用标准授权码 + PKCE code_verifier 换取双 audience Token
   const formBody = [
     'grant_type=authorization_code',
     `code=${encodeURIComponent(authCode)}`,
-    `redirect_uri=${encodeURIComponent(apiConfig.AEGIS_REDIRECT_URI)}`,
     `client_id=${encodeURIComponent(apiConfig.AEGIS_CLIENT_ID)}`,
     `code_verifier=${encodeURIComponent(codeVerifier)}`,
   ].join('&');

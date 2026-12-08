@@ -43,9 +43,7 @@ describe('services/user (Aegis + Ambrosia alignment)', () => {
   it('executes Aegis OAuth 2.1 + PKCE multi-audience login for Alipay (almp)', async () => {
     mockState.login.mockResolvedValue({ code: 'alipay-auth-code-123' });
 
-    let capturedState = '';
-    let capturedLoginBody: Record<string, unknown> | undefined;
-    let capturedAuthSession = '';
+    let capturedExchangeBody: Record<string, unknown> | undefined;
 
     mockState.request.mockImplementation(
       async (opts: {
@@ -54,31 +52,19 @@ describe('services/user (Aegis + Ambrosia alignment)', () => {
         header?: Record<string, string>;
         data?: unknown;
       }) => {
-        if (opts.url.endsWith('/authorize')) {
+        if (opts.url.endsWith('/idps/almp')) {
           const body = opts.data as Record<string, unknown>;
-          capturedState = String(body.state || '');
+          capturedExchangeBody = body;
           expect(body.code_challenge_method).toBe('S256');
           expect(body.audiences).toHaveProperty('ambrosia');
           expect(body.audiences).toHaveProperty('iris');
+          expect(body).not.toHaveProperty('redirect_uri');
           return {
-            statusCode: 300,
-            header: {
-              'Auth-Session': 'sess-xyz',
-              Location: 'https://aegis.heliannuuthus.com/login',
+            statusCode: 200,
+            data: {
+              code: 'aegis-code-999',
+              state: String(body.state || ''),
             },
-            data: '',
-          };
-        }
-
-        if (opts.url.endsWith('/login')) {
-          capturedLoginBody = opts.data as Record<string, unknown>;
-          capturedAuthSession = opts.header?.['Auth-Session'] || '';
-          return {
-            statusCode: 300,
-            header: {
-              Location: `https://zwei.heliannuuthus.com/auth/callback?code=aegis-code-999&state=${capturedState}`,
-            },
-            data: '',
           };
         }
 
@@ -87,6 +73,7 @@ describe('services/user (Aegis + Ambrosia alignment)', () => {
           expect(form).toContain('grant_type=authorization_code');
           expect(form).toContain('code=aegis-code-999');
           expect(form).toContain('code_verifier=');
+          expect(form).not.toContain('redirect_uri=');
           return {
             statusCode: 200,
             data: {
@@ -112,10 +99,10 @@ describe('services/user (Aegis + Ambrosia alignment)', () => {
 
     const token = await wxLogin();
     expect(token.access_token).toBe('ambrosia-at');
-    expect(capturedAuthSession).toBe('sess-xyz');
-    expect(capturedLoginBody).toEqual({
-      connection: 'almp',
+    expect(capturedExchangeBody).toMatchObject({
+      client_id: 'zwei',
       proof: 'alipay-auth-code-123',
+      code_challenge_method: 'S256',
     });
     expect(useAuthStore.getState().getAccessTokenFor('ambrosia')).toBe(
       'ambrosia-at'
