@@ -40,10 +40,10 @@ describe('services/user (Aegis + Ambrosia alignment)', () => {
     useAuthStore.getState().clearAuth();
   });
 
-  it('executes Aegis OAuth 2.1 + PKCE multi-audience login for Alipay (almp)', async () => {
+  it('exchanges Alipay (almp) login code directly for multi-audience tokens via /token', async () => {
     mockState.login.mockResolvedValue({ code: 'alipay-auth-code-123' });
 
-    let capturedExchangeBody: Record<string, unknown> | undefined;
+    let capturedTokenBody: Record<string, unknown> | undefined;
 
     mockState.request.mockImplementation(
       async (opts: {
@@ -52,28 +52,8 @@ describe('services/user (Aegis + Ambrosia alignment)', () => {
         header?: Record<string, string>;
         data?: unknown;
       }) => {
-        if (opts.url.endsWith('/idps/almp')) {
-          const body = opts.data as Record<string, unknown>;
-          capturedExchangeBody = body;
-          expect(body.code_challenge_method).toBe('S256');
-          expect(body.audiences).toHaveProperty('ambrosia');
-          expect(body.audiences).toHaveProperty('iris');
-          expect(body).not.toHaveProperty('redirect_uri');
-          return {
-            statusCode: 200,
-            data: {
-              code: 'aegis-code-999',
-              state: String(body.state || ''),
-            },
-          };
-        }
-
         if (opts.url.endsWith('/token')) {
-          const form = String(opts.data || '');
-          expect(form).toContain('grant_type=authorization_code');
-          expect(form).toContain('code=aegis-code-999');
-          expect(form).toContain('code_verifier=');
-          expect(form).not.toContain('redirect_uri=');
+          capturedTokenBody = opts.data as Record<string, unknown>;
           return {
             statusCode: 200,
             data: {
@@ -99,10 +79,16 @@ describe('services/user (Aegis + Ambrosia alignment)', () => {
 
     const token = await wxLogin();
     expect(token.access_token).toBe('ambrosia-at');
-    expect(capturedExchangeBody).toMatchObject({
+    expect(mockState.request).toHaveBeenCalledTimes(1);
+    expect(capturedTokenBody).toEqual({
+      grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
       client_id: 'zwei',
-      proof: 'alipay-auth-code-123',
-      code_challenge_method: 'S256',
+      connection: 'almp',
+      code: 'alipay-auth-code-123',
+      audiences: {
+        ambrosia: { scope: 'openid profile offline_access' },
+        iris: { scope: 'openid profile offline_access' },
+      },
     });
     expect(useAuthStore.getState().getAccessTokenFor('ambrosia')).toBe(
       'ambrosia-at'

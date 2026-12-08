@@ -1,9 +1,8 @@
 /**
- * 用户与认证服务（Aegis OAuth 2.1 + PKCE 与 Iris 资料端点）
+ * 用户与认证服务（Aegis Token Exchange 与 Iris 资料端点）
  *
  * 认证协议：
- * 1. POST {AEGIS_API_URL}/idps/{wxmp|almp|ttmp} (PKCE S256 + multi-audience: ambrosia, iris) → 获取标准授权码
- * 2. POST {AEGIS_API_URL}/token (grant_type=authorization_code + code_verifier) → 换取双 audience Token
+ * - POST {AEGIS_API_URL}/token (grant_type=urn:ietf:params:oauth:grant-type:token-exchange + connection + code + multi-audience: ambrosia, iris) → 一步换取双 audience Token
  *
  * 用户资料：
  * - GET   {AEGIS_API_URL}/profile (Iris Bearer Token)
@@ -13,11 +12,6 @@ import Taro from '@tarojs/taro';
 import request, { refreshAccessTokenSingleFlight } from './api';
 import { getFavorites } from './favorite';
 import { getViewHistory } from './history';
-import {
-  generateCodeChallengeS256,
-  generateCodeVerifier,
-  generateState,
-} from './pkce';
 import apiConfig from '../config/api.config';
 import {
   useAuthStore,
@@ -47,11 +41,6 @@ interface AegisProfileResponse {
 }
 
 type AegisMultiAudienceTokenResponse = Record<string, TokenPayload>;
-
-interface AegisIDPExchangeResponse {
-  code: string;
-  state?: string;
-}
 
 function mapAegisProfile(
   profile: AegisProfileResponse,
@@ -128,68 +117,28 @@ export function getUserProfileForAlipay(): Promise<PlatformUserProfile | null> {
 
 /**
  * 跨平台静默登录（微信 wxmp / 支付宝 almp / 抖音 ttmp）
- * 严格遵循 Aegis OAuth 2.1 + PKCE（S256）多 audience 协议
+ * 通过 Aegis Token Exchange 一步换取双 audience（ambrosia + iris）Token
  */
 export async function wxLogin(): Promise<TokenResponse> {
   const platformCode = await getPlatformLoginCode();
   const connection = getCurrentPlatformIdP();
-  const codeVerifier = generateCodeVerifier();
-  const codeChallenge = generateCodeChallengeS256(codeVerifier);
-  const state = generateState();
-
   const ambrosiaAud = apiConfig.AEGIS_AMBROSIA_AUDIENCE;
   const irisAud = apiConfig.AEGIS_IRIS_AUDIENCE;
 
-  // Step 1: 通过无状态 IDP 交换接口用小程序平台凭证换取标准 Aegis 授权码（申请 ambrosia + iris 双 audience）
-  const exchangeRes = await Taro.request({
-    url: aegisUrl(`/idps/${encodeURIComponent(connection)}`),
+  const tokenRes = await Taro.request({
+    url: aegisUrl('/token'),
     method: 'POST',
     header: { 'Content-Type': 'application/json' },
     data: {
+      grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
       client_id: apiConfig.AEGIS_CLIENT_ID,
-      proof: platformCode,
-      code_challenge: codeChallenge,
-      code_challenge_method: 'S256',
-      state,
+      connection,
+      code: platformCode,
       audiences: {
         [ambrosiaAud]: { scope: 'openid profile offline_access' },
         [irisAud]: { scope: 'openid profile offline_access' },
       },
     },
-    timeout: apiConfig.API_TIMEOUT,
-  });
-
-  if (exchangeRes.statusCode < 200 || exchangeRes.statusCode >= 300) {
-    throw new Error(
-      extractErrorDescription(
-        exchangeRes.data,
-        `平台身份验证失败 (${exchangeRes.statusCode})`
-      )
-    );
-  }
-
-  const exchangeData = exchangeRes.data as AegisIDPExchangeResponse | undefined;
-  const authCode = exchangeData?.code?.trim();
-  if (!authCode) {
-    throw new Error('未获取到 Aegis 授权码');
-  }
-  if (exchangeData?.state !== state) {
-    throw new Error('登录状态校验失败，请重试');
-  }
-
-  // Step 2: 用标准授权码 + PKCE code_verifier 换取双 audience Token
-  const formBody = [
-    'grant_type=authorization_code',
-    `code=${encodeURIComponent(authCode)}`,
-    `client_id=${encodeURIComponent(apiConfig.AEGIS_CLIENT_ID)}`,
-    `code_verifier=${encodeURIComponent(codeVerifier)}`,
-  ].join('&');
-
-  const tokenRes = await Taro.request({
-    url: aegisUrl('/token'),
-    method: 'POST',
-    header: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    data: formBody,
     timeout: apiConfig.API_TIMEOUT,
   });
 
