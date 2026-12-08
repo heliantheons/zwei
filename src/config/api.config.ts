@@ -15,6 +15,7 @@ export interface ApiConfigExport {
   CHAOS_API_URL: string;
   UPLOAD_API_URL: string;
   AEGIS_CLIENT_ID: string;
+  AEGIS_REDIRECT_URI: string;
   AEGIS_AMBROSIA_AUDIENCE: string;
   AEGIS_IRIS_AUDIENCE: string;
   API_TIMEOUT: number;
@@ -39,6 +40,9 @@ const apiConfigExport: ApiConfigExport = {
     process.env.TARO_APP_UPLOAD_URL ||
     `${AMBROSIA_API_ENDPOINT.replace(/\/$/, '')}/upload/image`,
   AEGIS_CLIENT_ID: process.env.TARO_APP_AEGIS_CLIENT_ID || 'zwei',
+  AEGIS_REDIRECT_URI:
+    process.env.TARO_APP_AEGIS_REDIRECT_URI ||
+    'https://zwei.heliannuuthus.com/auth/callback',
   AEGIS_AMBROSIA_AUDIENCE:
     process.env.TARO_APP_AEGIS_AMBROSIA_AUDIENCE || 'ambrosia',
   AEGIS_IRIS_AUDIENCE: process.env.TARO_APP_AEGIS_IRIS_AUDIENCE || 'iris',

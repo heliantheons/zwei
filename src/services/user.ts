@@ -1,8 +1,10 @@
 /**
- * 用户与认证服务（Aegis Token Exchange 与 Iris 资料端点）
+ * 用户与认证服务（Aegis OAuth 2.1 + PKCE 与 Iris 资料端点）
  *
  * 认证协议：
- * - POST {AEGIS_API_URL}/token (grant_type=urn:ietf:params:oauth:grant-type:token-exchange + connection + code + multi-audience: ambrosia, iris) → 一步换取双 audience Token
+ * 1. POST {AEGIS_API_URL}/authorize (PKCE S256 + multi-audience: ambrosia, iris) → 获取 auth-session
+ * 2. POST {AEGIS_API_URL}/login ({ connection: wxmp | almp | ttmp, proof: platformCode }) → 获取授权码
+ * 3. POST {AEGIS_API_URL}/token (grant_type=authorization_code + code_verifier) → 换取双 audience Token
  *
  * 用户资料：
  * - GET   {AEGIS_API_URL}/profile (Iris Bearer Token)
@@ -12,6 +14,11 @@ import Taro from '@tarojs/taro';
 import request, { refreshAccessTokenSingleFlight } from './api';
 import { getFavorites } from './favorite';
 import { getViewHistory } from './history';
+import {
+  generateCodeChallengeS256,
+  generateCodeVerifier,
+  generateState,
+} from './pkce';
 import apiConfig from '../config/api.config';
 import {
   useAuthStore,
@@ -55,6 +62,70 @@ function mapAegisProfile(
     phone: profile.phone,
     gender: existing?.gender,
   };
+}
+
+function getHeaderIgnoreCase(
+  headers: Record<string, unknown> | undefined,
+  name: string
+): string | null {
+  if (!headers) return null;
+  const target = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === target) {
+      if (Array.isArray(value)) {
+        return value.map(String).join('; ');
+      }
+      if (typeof value === 'string' && value.length > 0) {
+        return value;
+      }
+    }
+  }
+  return null;
+}
+
+function extractSessionCookie(
+  response: {
+    header?: Record<string, unknown>;
+    cookies?: string[];
+  },
+  cookieName = 'auth-session'
+): string | null {
+  const candidates: string[] = [];
+  if (Array.isArray(response.cookies)) {
+    candidates.push(...response.cookies);
+  }
+  const setCookieHeader = getHeaderIgnoreCase(response.header, 'set-cookie');
+  if (setCookieHeader) {
+    candidates.push(setCookieHeader);
+  }
+
+  const matcher = new RegExp(`(?:^|[,;\\s])${cookieName}=([^;\\s,]+)`);
+  for (const raw of candidates) {
+    const match = matcher.exec(raw);
+    if (match?.[1]) {
+      return `${cookieName}=${match[1]}`;
+    }
+  }
+  return null;
+}
+
+function parseQueryParam(url: string, key: string): string | null {
+  const queryIndex = url.indexOf('?');
+  if (queryIndex < 0) return null;
+  const hashIndex = url.indexOf('#', queryIndex);
+  const query =
+    hashIndex >= 0
+      ? url.slice(queryIndex + 1, hashIndex)
+      : url.slice(queryIndex + 1);
+  for (const pair of query.split('&')) {
+    const eqIndex = pair.indexOf('=');
+    const rawKey = eqIndex >= 0 ? pair.slice(0, eqIndex) : pair;
+    if (decodeURIComponent(rawKey) === key) {
+      const rawVal = eqIndex >= 0 ? pair.slice(eqIndex + 1) : '';
+      return decodeURIComponent(rawVal.replace(/\+/g, ' '));
+    }
+  }
+  return null;
 }
 
 function extractErrorDescription(data: unknown, fallback: string): string {
@@ -117,28 +188,113 @@ export function getUserProfileForAlipay(): Promise<PlatformUserProfile | null> {
 
 /**
  * 跨平台静默登录（微信 wxmp / 支付宝 almp / 抖音 ttmp）
- * 通过 Aegis Token Exchange 一步换取双 audience（ambrosia + iris）Token
+ * 严格遵循 Aegis OAuth 2.1 + PKCE（S256）多 audience 协议
  */
 export async function wxLogin(): Promise<TokenResponse> {
   const platformCode = await getPlatformLoginCode();
   const connection = getCurrentPlatformIdP();
+  const codeVerifier = generateCodeVerifier();
+  const codeChallenge = generateCodeChallengeS256(codeVerifier);
+  const state = generateState();
+
   const ambrosiaAud = apiConfig.AEGIS_AMBROSIA_AUDIENCE;
   const irisAud = apiConfig.AEGIS_IRIS_AUDIENCE;
 
-  const tokenRes = await Taro.request({
-    url: aegisUrl('/token'),
+  // Step 1: 创建 Aegis 认证会话（申请 ambrosia + iris 双 audience）
+  const authorizeRes = await Taro.request({
+    url: aegisUrl('/authorize'),
     method: 'POST',
     header: { 'Content-Type': 'application/json' },
     data: {
-      grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+      response_type: 'code',
       client_id: apiConfig.AEGIS_CLIENT_ID,
-      connection,
-      code: platformCode,
+      redirect_uri: apiConfig.AEGIS_REDIRECT_URI,
+      code_challenge: codeChallenge,
+      code_challenge_method: 'S256',
+      state,
       audiences: {
         [ambrosiaAud]: { scope: 'openid profile offline_access' },
         [irisAud]: { scope: 'openid profile offline_access' },
       },
     },
+    timeout: apiConfig.API_TIMEOUT,
+  });
+
+  if (authorizeRes.statusCode !== 300) {
+    throw new Error(
+      extractErrorDescription(
+        authorizeRes.data,
+        `创建认证会话失败 (${authorizeRes.statusCode})`
+      )
+    );
+  }
+
+  const sessionCookie = extractSessionCookie(
+    authorizeRes as { header?: Record<string, unknown>; cookies?: string[] }
+  );
+  if (!sessionCookie) {
+    throw new Error('认证会话 Cookie 缺失，请检查 Aegis 会话配置');
+  }
+
+  // Step 2: 提交小程序平台凭证（wxmp / almp / ttmp）换取 Aegis 授权码
+  const loginRes = await Taro.request({
+    url: aegisUrl('/login'),
+    method: 'POST',
+    header: {
+      'Content-Type': 'application/json',
+      Cookie: sessionCookie,
+    },
+    data: {
+      connection,
+      proof: platformCode,
+    },
+    timeout: apiConfig.API_TIMEOUT,
+    enableCookie: true,
+  });
+
+  if (loginRes.statusCode !== 300) {
+    throw new Error(
+      extractErrorDescription(
+        loginRes.data,
+        `平台身份验证失败 (${loginRes.statusCode})`
+      )
+    );
+  }
+
+  const location = getHeaderIgnoreCase(
+    loginRes.header as Record<string, unknown> | undefined,
+    'location'
+  );
+  if (!location) {
+    throw new Error('登录未返回授权回调地址');
+  }
+
+  const authCode = parseQueryParam(location, 'code');
+  const returnedState = parseQueryParam(location, 'state');
+  if (!authCode) {
+    const authErr =
+      parseQueryParam(location, 'error_description') ||
+      parseQueryParam(location, 'error');
+    throw new Error(authErr || '未获取到 Aegis 授权码');
+  }
+  if (returnedState !== state) {
+    throw new Error('登录状态校验失败，请重试');
+  }
+
+  // Step 3: 用授权码 + PKCE code_verifier 换取双 audience Token
+  const formBody = [
+    'grant_type=authorization_code',
+    `code=${encodeURIComponent(authCode)}`,
+    `redirect_uri=${encodeURIComponent(apiConfig.AEGIS_REDIRECT_URI)}`,
+    `client_id=${encodeURIComponent(apiConfig.AEGIS_CLIENT_ID)}`,
+    `code_verifier=${encodeURIComponent(codeVerifier)}`,
+  ].join('&');
+
+  const tokenRes = await Taro.request({
+    url: aegisUrl('/token'),
+    method: 'POST',
+    header: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    data: formBody,
     timeout: apiConfig.API_TIMEOUT,
   });
 
