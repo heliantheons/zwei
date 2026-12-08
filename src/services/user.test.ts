@@ -46,6 +46,7 @@ describe('services/user (Aegis + Ambrosia alignment)', () => {
     let capturedState = '';
     let capturedLoginBody: Record<string, unknown> | undefined;
     let capturedCookie = '';
+    let capturedEnableCookie: boolean | undefined;
 
     mockState.request.mockImplementation(
       async (opts: {
@@ -53,6 +54,7 @@ describe('services/user (Aegis + Ambrosia alignment)', () => {
         method?: string;
         header?: Record<string, string>;
         data?: unknown;
+        enableCookie?: boolean;
       }) => {
         if (opts.url.endsWith('/authorize')) {
           const body = opts.data as Record<string, unknown>;
@@ -63,7 +65,7 @@ describe('services/user (Aegis + Ambrosia alignment)', () => {
           return {
             statusCode: 300,
             header: {
-              'Set-Cookie': 'aegis-session=sess-xyz; Path=/; HttpOnly; Secure',
+              'Set-Cookie': 'auth-session=sess-xyz; Path=/; HttpOnly; Secure',
               Location: 'https://aegis.heliannuuthus.com/login',
             },
             data: '',
@@ -73,6 +75,7 @@ describe('services/user (Aegis + Ambrosia alignment)', () => {
         if (opts.url.endsWith('/login')) {
           capturedLoginBody = opts.data as Record<string, unknown>;
           capturedCookie = opts.header?.Cookie || '';
+          capturedEnableCookie = opts.enableCookie;
           return {
             statusCode: 300,
             header: {
@@ -112,7 +115,8 @@ describe('services/user (Aegis + Ambrosia alignment)', () => {
 
     const token = await wxLogin();
     expect(token.access_token).toBe('ambrosia-at');
-    expect(capturedCookie).toBe('aegis-session=sess-xyz');
+    expect(capturedCookie).toBe('auth-session=sess-xyz');
+    expect(capturedEnableCookie).toBe(true);
     expect(capturedLoginBody).toEqual({
       connection: 'almp',
       proof: 'alipay-auth-code-123',

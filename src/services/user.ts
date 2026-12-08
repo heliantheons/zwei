@@ -2,7 +2,7 @@
  * 用户与认证服务（Aegis OAuth 2.1 + PKCE 与 Iris 资料端点）
  *
  * 认证协议：
- * 1. POST {AEGIS_API_URL}/authorize (PKCE S256 + multi-audience: ambrosia, iris) → 获取 aegis-session
+ * 1. POST {AEGIS_API_URL}/authorize (PKCE S256 + multi-audience: ambrosia, iris) → 获取 auth-session
  * 2. POST {AEGIS_API_URL}/login ({ connection: wxmp | almp | ttmp, proof: platformCode }) → 获取授权码
  * 3. POST {AEGIS_API_URL}/token (grant_type=authorization_code + code_verifier) → 换取双 audience Token
  *
@@ -88,7 +88,7 @@ function extractSessionCookie(
     header?: Record<string, unknown>;
     cookies?: string[];
   },
-  cookieName = 'aegis-session'
+  cookieName = 'auth-session'
 ): string | null {
   const candidates: string[] = [];
   if (Array.isArray(response.cookies)) {
@@ -249,6 +249,7 @@ export async function wxLogin(): Promise<TokenResponse> {
       proof: platformCode,
     },
     timeout: apiConfig.API_TIMEOUT,
+    enableCookie: true,
   });
 
   if (loginRes.statusCode !== 300) {
