@@ -316,13 +316,16 @@ export async function checkPlatformLocationAuth(): Promise<LocationAuthStatus> {
  * 获取当前平台位置信息
  * - 微信 / 抖音：优先使用模糊定位 getFuzzyLocation，失败时降级 getLocation
  * - 支付宝 / H5：使用标准 getLocation（支付宝无 getFuzzyLocation API）
+ * - coordType 默认 wgs84；高德周边搜店建议传 gcj02 避免偏移
  */
-export async function getPlatformLocation(): Promise<PlatformLocation | null> {
+export async function getPlatformLocation(
+  coordType: 'wgs84' | 'gcj02' = 'wgs84'
+): Promise<PlatformLocation | null> {
   const platform = getPlatform();
 
   if (platform === 'alipay' || platform === 'h5') {
     try {
-      const res = await Taro.getLocation({ type: 'wgs84' });
+      const res = await Taro.getLocation({ type: coordType });
       return {
         latitude: res.latitude,
         longitude: res.longitude,
@@ -347,7 +350,7 @@ export async function getPlatformLocation(): Promise<PlatformLocation | null> {
       }
     }
 
-    const res = await Taro.getFuzzyLocation({ type: 'wgs84' });
+    const res = await Taro.getFuzzyLocation({ type: coordType });
     return {
       latitude: res.latitude,
       longitude: res.longitude,
@@ -357,7 +360,7 @@ export async function getPlatformLocation(): Promise<PlatformLocation | null> {
     try {
       const setting = await Taro.getSetting();
       if (setting.authSetting['scope.userLocation']) {
-        const res = await Taro.getLocation({ type: 'wgs84' });
+        const res = await Taro.getLocation({ type: coordType });
         return {
           latitude: res.latitude,
           longitude: res.longitude,
@@ -367,5 +370,47 @@ export async function getPlatformLocation(): Promise<PlatformLocation | null> {
       console.error('[Platform] 降级定位也失败:', fallbackError);
     }
     return null;
+  }
+}
+
+/**
+ * 抖音基础库调用 getClipboardData 时会自动弹系统 Toast，避免业务重复弹窗
+ */
+export function clipboardShowsNativeToast(): boolean {
+  return getPlatform() === 'tt';
+}
+
+/**
+ * 读取剪贴板文本（三端统一收口：用于一键识别点评/小红书/抖音/美团/高德分享口令）
+ */
+export async function readPlatformClipboard(): Promise<string> {
+  if (getPlatform() === 'h5') {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+        return (await navigator.clipboard.readText()).trim();
+      }
+    } catch {
+      return '';
+    }
+    return '';
+  }
+
+  try {
+    const res = await Taro.getClipboardData();
+    return (res.data || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 复制文本到剪贴板（三端统一收口）
+ */
+export async function copyPlatformText(data: string): Promise<boolean> {
+  try {
+    await Taro.setClipboardData({ data });
+    return true;
+  } catch {
+    return false;
   }
 }
