@@ -8,7 +8,7 @@ import {
   ToastMessage,
   type TimelineColor,
 } from '@/components/ui';
-import { showMessage } from '@/stores';
+import { showMessage, useCookingListStore } from '@/stores';
 import { getRecipeDetail, RecipeDetail } from '../../services/recipe';
 import { checkFavorite, toggleFavorite } from '../../services/favorite';
 import { addViewHistory } from '../../services/history';
@@ -70,6 +70,38 @@ const RecipeDetailPage = () => {
   const [showTips, setShowTips] = useState<boolean>(false);
   const [isFavorite, setIsFavorite] = useState<boolean>(false);
   const [favoriteLoading, setFavoriteLoading] = useState<boolean>(false);
+
+  const cookingList = useCookingListStore(state => state.items);
+  const addCookingItem = useCookingListStore(state => state.addItem);
+  const updateCookingServings = useCookingListStore(
+    state => state.updateServings
+  );
+  const removeCookingItem = useCookingListStore(state => state.removeItem);
+
+  const currentMenuItem = useMemo(
+    () => (recipe ? cookingList.find(i => i.id === recipe.id) : undefined),
+    [cookingList, recipe]
+  );
+
+  const handleAddToTodayMenu = useCallback(() => {
+    if (!recipe) return;
+    const cleanName = recipe.name.replace(/的做法$/, '');
+    addCookingItem(
+      {
+        id: recipe.id,
+        name: cleanName,
+        description: recipe.description,
+        image_path: recipe.image_path,
+        category: recipe.category,
+        tags: recipe.tags,
+      },
+      1
+    );
+    showMessage({
+      message: '已加入今日菜单',
+      type: 'success',
+    });
+  }, [recipe, addCookingItem]);
 
   // 将步骤转换为 Timeline 格式
   const timelineItems = useMemo(() => {
@@ -174,6 +206,7 @@ const RecipeDetailPage = () => {
   }, [recipe, isFavorite, favoriteLoading]);
 
   useEffect(() => {
+    useCookingListStore.getState().hydrate();
     const { id } = Taro.getCurrentInstance().router?.params || {};
     if (id) {
       loadRecipeDetail(id);
@@ -378,15 +411,71 @@ const RecipeDetailPage = () => {
         <View className="bottom-spacer" />
       </ScrollView>
 
-      {/* 收藏按钮 */}
+      {/* 底部操作栏：收藏 + 加入今日菜单 + 去买菜清单 */}
       <View
-        className={`favorite-fab ${isFavorite ? 'favorited' : ''} ${favoriteLoading ? 'loading' : ''}`}
-        onClick={handleToggleFavorite}
+        className="fixed right-0 bottom-0 left-0 z-20 flex items-center gap-[16rpx] border-t border-solid border-line bg-white px-[28rpx] pt-[16rpx]"
+        style={{
+          paddingBottom: 'calc(16rpx + env(safe-area-inset-bottom))',
+        }}
       >
-        <Image
-          src={isFavorite ? starFilledIcon : starOutlineIcon}
-          className="favorite-icon"
-        />
+        <View
+          className="flex flex-col items-center justify-center px-[16rpx]"
+          onClick={handleToggleFavorite}
+        >
+          <Image
+            src={isFavorite ? starFilledIcon : starOutlineIcon}
+            className="h-[44rpx] w-[44rpx]"
+          />
+          <Text className="mt-[4rpx] text-[20rpx] text-ink-secondary">
+            {isFavorite ? '已收藏' : '收藏'}
+          </Text>
+        </View>
+
+        {currentMenuItem ? (
+          <View className="flex flex-1 items-center justify-between rounded-full border border-solid border-primary bg-primary-light px-[20rpx] py-[12rpx]">
+            <View
+              className="flex h-[52rpx] w-[52rpx] items-center justify-center rounded-full bg-white"
+              onClick={() =>
+                currentMenuItem.servings <= 1
+                  ? removeCookingItem(recipe.id)
+                  : updateCookingServings(recipe.id, -1)
+              }
+            >
+              <Text className="text-[28rpx] font-bold text-primary">
+                {currentMenuItem.servings <= 1 ? '×' : '−'}
+              </Text>
+            </View>
+            <Text className="text-[26rpx] font-semibold text-primary">
+              今日菜单 · {currentMenuItem.servings}份
+            </Text>
+            <View
+              className="flex h-[52rpx] w-[52rpx] items-center justify-center rounded-full bg-primary"
+              onClick={() => updateCookingServings(recipe.id, 1)}
+            >
+              <Text className="text-[28rpx] font-bold text-white">+</Text>
+            </View>
+          </View>
+        ) : (
+          <View
+            className="flex-1 rounded-full bg-primary py-[22rpx] text-center"
+            onClick={handleAddToTodayMenu}
+          >
+            <Text className="text-[28rpx] font-semibold text-white">
+              + 加入今日菜单
+            </Text>
+          </View>
+        )}
+
+        {cookingList.length > 0 && (
+          <View
+            className="rounded-full bg-ink px-[26rpx] py-[22rpx]"
+            onClick={() => Taro.navigateTo({ url: '/pages/recipe/shopping' })}
+          >
+            <Text className="text-[24rpx] font-semibold text-white">
+              🛒 清单({cookingList.length})
+            </Text>
+          </View>
+        )}
       </View>
     </View>
   );

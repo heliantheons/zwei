@@ -20,7 +20,10 @@ export type IconName =
   | 'search'
   | 'close'
   | 'star-filled'
-  | 'star-outline';
+  | 'star-outline'
+  | 'plus'
+  | 'copy'
+  | 'share';
 
 const BASE64_CHARS =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -87,6 +90,12 @@ const ICON_BODY: Record<IconName, (color: string) => string> = {
     `<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="${color}" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"/>`,
   'star-outline': color =>
     `<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/>`,
+  plus: color =>
+    `<path d="M12 5v14M5 12h14" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round"/>`,
+  copy: color =>
+    `<rect x="9" y="9" width="13" height="13" rx="2" fill="none" stroke="${color}" stroke-width="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" fill="none" stroke="${color}" stroke-width="2"/>`,
+  share: color =>
+    `<circle cx="18" cy="5" r="3" fill="none" stroke="${color}" stroke-width="2"/><circle cx="6" cy="12" r="3" fill="none" stroke="${color}" stroke-width="2"/><circle cx="18" cy="19" r="3" fill="none" stroke="${color}" stroke-width="2"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49" stroke="${color}" stroke-width="2"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49" stroke="${color}" stroke-width="2"/>`,
 };
 
 const uriCache = new Map<string, string>();

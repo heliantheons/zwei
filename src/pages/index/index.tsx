@@ -1,14 +1,19 @@
 import { useState, useEffect, useCallback } from 'react';
 import { View, Text, Image, Swiper, SwiperItem } from '@tarojs/components';
-import { Icon } from '@/components/ui';
 import Taro from '@tarojs/taro';
-import { getBanners, getHotRecipes, BannerItem } from '../../services/home';
-import { RecipeListItem } from '../../services/recipe';
+import { Icon } from '@/components/ui';
+import {
+  getBanners,
+  getHotRecipes,
+  type BannerItem,
+} from '../../services/home';
+import type { RecipeListItem } from '../../services/recipe';
+import { listUserStores, type UserStoreItem } from '../../services/store';
+import { isLoggedIn } from '../../services/user';
 import RecipeCard from '../../components/RecipeCard/index';
 import zweiMark from '../../assets/brand/zwei.svg';
 import './index.scss';
 
-// 骨架屏组件
 const HomeSkeleton = () => (
   <View className="home-container skeleton">
     <View className="skeleton-banner" />
@@ -16,14 +21,6 @@ const HomeSkeleton = () => (
       {[1, 2, 3].map(i => (
         <View key={i} className="skeleton-action-item" />
       ))}
-    </View>
-    <View className="skeleton-section">
-      <View className="skeleton-section-title" />
-      <View className="skeleton-cards">
-        {[1, 2].map(i => (
-          <View key={i} className="skeleton-card" />
-        ))}
-      </View>
     </View>
     <View className="skeleton-section">
       <View className="skeleton-section-title" />
@@ -40,17 +37,19 @@ const Index = () => {
   const [loading, setLoading] = useState(true);
   const [banners, setBanners] = useState<BannerItem[]>([]);
   const [hotRecipes, setHotRecipes] = useState<RecipeListItem[]>([]);
+  const [savedStores, setSavedStores] = useState<UserStoreItem[]>([]);
 
   const loadHomeData = useCallback(async () => {
     setLoading(true);
     try {
-      // 并行请求两个接口
-      const [bannersData, hotData] = await Promise.all([
+      const [bannersData, hotData, storesData] = await Promise.all([
         getBanners().catch(() => []),
         getHotRecipes(6).catch(() => []),
+        isLoggedIn() ? listUserStores().catch(() => []) : Promise.resolve([]),
       ]);
       setBanners(bannersData || []);
       setHotRecipes(hotData || []);
+      setSavedStores((storesData || []).slice(0, 3));
     } catch (error) {
       console.error('加载首页数据失败:', error);
     } finally {
@@ -75,7 +74,6 @@ const Index = () => {
       if (banner.link_type === 'recipe' && banner.link) {
         navigateToRecipeDetail(banner.link);
       } else if (banner.link_type === 'url' && banner.link) {
-        // 小程序不支持直接打开外部链接，可以复制到剪贴板
         Taro.setClipboardData({ data: banner.link });
       }
     },
@@ -86,7 +84,14 @@ const Index = () => {
     loadHomeData();
   }, [loadHomeData]);
 
-  // 下拉刷新
+  Taro.useDidShow(() => {
+    if (isLoggedIn()) {
+      listUserStores()
+        .then(list => setSavedStores((list || []).slice(0, 3)))
+        .catch(() => {});
+    }
+  });
+
   useEffect(() => {
     Taro.eventCenter.on('pullDownRefresh', () => {
       loadHomeData().then(() => {
@@ -141,10 +146,15 @@ const Index = () => {
             <Image src={zweiMark} className="brand-mark" mode="aspectFit" />
             <Text className="brand-name">Zwei</Text>
             <Text className="banner-main-title">今天吃什么？</Text>
-            <Text className="banner-subtitle">为你精选今日美食</Text>
-            <View className="banner-button" onClick={navigateToRecommend}>
-              <Icon name="lightning-bolt" size={16} color="#fff" />
-              <Text className="banner-button-text">查看推荐</Text>
+            <Text className="banner-subtitle">
+              搜想吃的门店，在家轻松做出来
+            </Text>
+            <View
+              className="banner-button"
+              onClick={() => Taro.navigateTo({ url: '/pages/store/index' })}
+            >
+              <Icon name="search" size={16} color="#fff" />
+              <Text className="banner-button-text">搜门店 · 找做法</Text>
             </View>
           </View>
         </View>
@@ -152,6 +162,13 @@ const Index = () => {
 
       {/* 快捷入口 */}
       <View className="quick-actions">
+        <View
+          className="action-item"
+          onClick={() => Taro.navigateTo({ url: '/pages/store/index' })}
+        >
+          <View className="action-icon">🏪</View>
+          <Text className="action-text">想吃的店</Text>
+        </View>
         <View className="action-item" onClick={navigateToRecommend}>
           <View className="action-icon recommend-icon">✨</View>
           <Text className="action-text">今日推荐</Text>
@@ -164,6 +181,49 @@ const Index = () => {
           <Text className="action-text">菜谱</Text>
         </View>
       </View>
+
+      {/* 我的想吃门店快览 */}
+      {savedStores.length > 0 && (
+        <View className="section">
+          <View className="section-header">
+            <Text className="section-title">🏪 想吃的门店</Text>
+            <Text
+              className="section-more"
+              onClick={() => Taro.navigateTo({ url: '/pages/store/index' })}
+            >
+              全部 <Icon name="chevron-right" size={14} color="#999" />
+            </Text>
+          </View>
+          <View className="flex flex-col gap-[14rpx] px-[20rpx]">
+            {savedStores.map(item => {
+              const st = item.store;
+              if (!st) return null;
+              return (
+                <View
+                  key={item.store_id}
+                  className="flex items-center justify-between rounded-[20rpx] bg-white px-[24rpx] py-[20rpx] shadow-card"
+                  onClick={() => Taro.navigateTo({ url: '/pages/store/index' })}
+                >
+                  <View className="min-w-0 flex-1 pr-[12rpx]">
+                    <Text className="block truncate text-[28rpx] font-bold text-ink">
+                      {st.name}
+                    </Text>
+                    <Text className="mt-[6rpx] block truncate text-[22rpx] text-ink-hint">
+                      {st.dishes.length > 0
+                        ? st.dishes.map(d => d.name).join(' · ')
+                        : [st.city, st.cuisine].filter(Boolean).join(' · ') ||
+                          '点击添加招牌菜'}
+                    </Text>
+                  </View>
+                  <Text className="shrink-0 text-[22rpx] font-medium text-primary">
+                    去看看 ›
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      )}
 
       {/* 热门菜谱 */}
       {hotRecipes.length > 0 && (
@@ -185,7 +245,6 @@ const Index = () => {
         </View>
       )}
 
-      {/* 空状态 */}
       {hotRecipes.length === 0 && (
         <View className="empty-state">
           <View className="empty-icon">🍳</View>
@@ -199,7 +258,6 @@ const Index = () => {
         </View>
       )}
 
-      {/* 底部间距 */}
       <View className="bottom-spacer" />
     </View>
   );
