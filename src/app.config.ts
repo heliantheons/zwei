@@ -5,6 +5,7 @@ export default defineAppConfig({
     'pages/recipe/index',
     'pages/recipe/detail',
     'pages/recipe/shopping',
+    'pages/store/index',
     'pages/profile/index',
     'pages/profile/settings',
     'pages/profile/preference',
