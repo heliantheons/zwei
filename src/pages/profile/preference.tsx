@@ -11,6 +11,7 @@ import {
   OptionItemWithSelected,
 } from '../../services/preference';
 import { isLoggedIn } from '../../services/user';
+import { clearRecommendCache } from '../../services/recommendCache';
 import './preference.scss';
 
 const Preference = () => {
@@ -100,6 +101,7 @@ const Preference = () => {
         allergies: selectedAllergies,
       });
 
+      clearRecommendCache();
       Taro.showToast({ title: '保存成功', icon: 'success' });
       // 延迟返回，让用户看到成功提示
       setTimeout(() => {

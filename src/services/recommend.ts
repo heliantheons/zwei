@@ -216,10 +216,23 @@ export function getWeatherIcon(weather: string): string {
   return getWeatherTheme(weather).icon;
 }
 
-export interface RecommendRequest {
-  latitude: number;
-  longitude: number;
+export interface RecommendFilters {
+  category?: string;
+  max_minutes?: number;
+  max_difficulty?: number;
+}
+
+export interface RecommendRequest extends RecommendFilters {
+  latitude?: number;
+  longitude?: number;
   timestamp?: number;
+  exclude_ids?: string[];
+}
+
+export interface AppliedPreferences {
+  flavors: string[];
+  taboos: string[];
+  allergies: string[];
 }
 
 export interface RecommendRecipeItem {
@@ -228,7 +241,11 @@ export interface RecommendRecipeItem {
   description?: string;
   category: string;
   difficulty: number;
-  tags: Record<string, string[]>;
+  tags: {
+    cuisines: string[];
+    flavors: string[];
+    scenes: string[];
+  };
   image_path?: string;
   total_time_minutes?: number;
   reason: string;
@@ -238,21 +255,48 @@ export interface RecommendResponse {
   recipes: RecommendRecipeItem[];
   summary: string;
   remaining: number;
+  applied_preferences?: AppliedPreferences;
+  filtered_count?: number;
+}
+
+export function buildFilterKey(filters?: RecommendFilters): string {
+  if (!filters) return 'all';
+  const parts: string[] = [];
+  if (filters.category) parts.push(`cat:${filters.category}`);
+  if (filters.max_minutes) parts.push(`min:${filters.max_minutes}`);
+  if (filters.max_difficulty) parts.push(`diff:${filters.max_difficulty}`);
+  return parts.length > 0 ? parts.join('|') : 'all';
 }
 
 export async function getRecommendations(
-  location: LocationInfo,
+  location?: LocationInfo | null,
   limit = 6,
-  excludeIds?: string[]
+  excludeIds?: string[],
+  filters?: RecommendFilters
 ): Promise<RecommendResponse> {
+  const payload: RecommendRequest = {
+    timestamp: Date.now(),
+  };
+  if (location) {
+    payload.latitude = location.latitude;
+    payload.longitude = location.longitude;
+  }
+  if (excludeIds && excludeIds.length > 0) {
+    payload.exclude_ids = excludeIds;
+  }
+  if (filters?.category) {
+    payload.category = filters.category;
+  }
+  if (filters?.max_minutes) {
+    payload.max_minutes = filters.max_minutes;
+  }
+  if (filters?.max_difficulty) {
+    payload.max_difficulty = filters.max_difficulty;
+  }
+
   return request<RecommendResponse>(`/recommend?limit=${limit}`, {
     method: 'POST',
-    data: {
-      latitude: location.latitude,
-      longitude: location.longitude,
-      timestamp: Date.now(),
-      exclude_ids: excludeIds,
-    },
-    timeout: 30000,
+    data: payload,
+    timeout: 10000,
   });
 }
