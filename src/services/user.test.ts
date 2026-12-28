@@ -28,7 +28,14 @@ vi.mock('@tarojs/taro', () => ({
   },
 }));
 
-import { fetchProfile, fetchStats, updateProfile, wxLogin } from './user';
+import {
+  bindPhone,
+  fetchProfile,
+  fetchStats,
+  unbindPhone,
+  updateProfile,
+  wxLogin,
+} from './user';
 import { useAuthStore } from '@/stores/authStore';
 
 describe('services/user (Aegis + Ambrosia alignment)', () => {
@@ -209,5 +216,128 @@ describe('services/user (Aegis + Ambrosia alignment)', () => {
 
     const stats = await fetchStats();
     expect(stats).toEqual({ favorites: 12, history: 34 });
+  });
+
+  it('binds phone by exchanging code for challenge_token then calling PUT /phone', async () => {
+    useAuthStore.getState().setAudienceTokens('iris', {
+      access_token: 'iris-at',
+      refresh_token: 'iris-rt',
+      token_type: 'Bearer',
+      expires_in: 7200,
+    });
+
+    const calls: Array<{
+      url: string;
+      method?: string;
+      header?: Record<string, string>;
+      data?: unknown;
+    }> = [];
+
+    mockState.request.mockImplementation(
+      async (opts: {
+        url: string;
+        method?: string;
+        header?: Record<string, string>;
+        data?: unknown;
+      }) => {
+        calls.push(opts);
+        if (opts.method === 'POST' && opts.url.endsWith('/challenge')) {
+          expect(opts.header?.Authorization).toBeUndefined();
+          expect(opts.data).toMatchObject({
+            audience: 'iris',
+            type: 'bind_phone',
+            channel_type: 'wxmp',
+            channel: 'wx-phone-code-123',
+          });
+          return {
+            statusCode: 200,
+            data: {
+              challenge_token: 'v4.public.bind-phone-token',
+              expires_in: 300,
+            },
+          };
+        }
+        if (opts.method === 'PUT' && opts.url.endsWith('/phone')) {
+          expect(opts.header?.Authorization).toBe('Bearer iris-at');
+          expect(opts.header?.['X-Challenge-Token']).toBe(
+            'v4.public.bind-phone-token'
+          );
+          expect(opts.data).toBeUndefined();
+          return {
+            statusCode: 200,
+            data: {
+              id: 'u_001',
+              nickname: '择味用户',
+              phone: '13800138000',
+            },
+          };
+        }
+        throw new Error(`Unexpected call: ${opts.method} ${opts.url}`);
+      }
+    );
+
+    const updated = await bindPhone('wxmp', 'wx-phone-code-123');
+    expect(updated).toMatchObject({
+      openid: 'u_001',
+      phone: '13800138000',
+    });
+    expect(useAuthStore.getState().userInfo?.phone).toBe('13800138000');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('throws when challenge exchange omits challenge_token', async () => {
+    useAuthStore.getState().setAudienceTokens('iris', {
+      access_token: 'iris-at',
+      refresh_token: 'iris-rt',
+      token_type: 'Bearer',
+      expires_in: 7200,
+    });
+
+    mockState.request.mockResolvedValueOnce({
+      statusCode: 200,
+      data: {},
+    });
+
+    await expect(bindPhone('wxmp', 'bad-code')).rejects.toThrow(
+      '未获取到手机号验证凭证'
+    );
+  });
+
+  it('unbinds phone via DELETE /phone', async () => {
+    useAuthStore.getState().setAudienceTokens('iris', {
+      access_token: 'iris-at',
+      refresh_token: 'iris-rt',
+      token_type: 'Bearer',
+      expires_in: 7200,
+    });
+    useAuthStore.getState().setUserInfo({
+      openid: 'u_001',
+      nickname: '择味用户',
+      phone: '13800138000',
+    });
+
+    mockState.request.mockImplementation(
+      async (opts: {
+        url: string;
+        method?: string;
+        header?: Record<string, string>;
+      }) => {
+        if (opts.method === 'DELETE' && opts.url.endsWith('/phone')) {
+          expect(opts.header?.Authorization).toBe('Bearer iris-at');
+          return {
+            statusCode: 200,
+            data: {
+              id: 'u_001',
+              nickname: '择味用户',
+            },
+          };
+        }
+        throw new Error(`Unexpected call: ${opts.method} ${opts.url}`);
+      }
+    );
+
+    const updated = await unbindPhone();
+    expect(updated).toMatchObject({ openid: 'u_001', phone: undefined });
+    expect(useAuthStore.getState().userInfo?.phone).toBeUndefined();
   });
 });
