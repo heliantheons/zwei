@@ -124,7 +124,7 @@ describe('services/api', () => {
     expect(resB.ok).toBe(true);
     expect(refreshCount).toBe(1);
     expect(refreshUrl).toContain('aegis.heliannuuthus.com/api/token');
-    expect(refreshBody).toContain('client_id=zwei');
+    expect(refreshBody).toContain('client_id=czwei');
     expect(refreshBody).toContain('grant_type=refresh_token');
     expect(useAuthStore.getState().accessToken).toBe('fresh-token');
   });
