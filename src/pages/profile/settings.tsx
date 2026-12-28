@@ -5,10 +5,12 @@ import type { ButtonProps, InputProps } from '@tarojs/components';
 import { Icon } from '@/components/ui';
 import { getAlipayPhoneResponse, getPlatformCapabilities } from '@/platform';
 import { useAuthStore } from '@/stores';
+import { ApiError } from '../../services/api';
 import {
+  bindPhone,
   fetchProfile,
   updateProfile,
-  updateIdpProfile,
+  unbindPhone,
   getUserProfileForTT,
   isLoggedIn,
   getCurrentPlatformIdP,
@@ -239,7 +241,7 @@ const Settings = () => {
       try {
         Taro.showLoading({ title: '绑定中...' });
         const idp = getCurrentPlatformIdP();
-        const profile = await updateIdpProfile(idp, phoneCode);
+        const profile = await bindPhone(idp, phoneCode);
         if (profile) {
           setUserInfo(profile);
         }
@@ -250,7 +252,12 @@ const Settings = () => {
         console.error('绑定手机号失败:', err);
         const errorMsg = err instanceof Error ? err.message : '';
         let msg = '绑定失败，请重试';
-        if (errorMsg.includes('已绑定') || errorMsg.includes('phone_bound')) {
+        if (
+          (err instanceof ApiError && err.statusCode === 409) ||
+          errorMsg.includes('已绑定') ||
+          errorMsg.includes('already bound') ||
+          errorMsg.includes('phone_bound')
+        ) {
           msg = '该手机号已绑定其他账号';
         } else if (errorMsg.includes('already_bound')) {
           msg = '您已绑定手机号';
@@ -281,7 +288,7 @@ const Settings = () => {
         }
 
         const idp = getCurrentPlatformIdP();
-        const profile = await updateIdpProfile(idp, encryptedResponse);
+        const profile = await bindPhone(idp, encryptedResponse);
         if (profile) {
           setUserInfo(profile);
         }
@@ -292,7 +299,12 @@ const Settings = () => {
         console.error('绑定手机号失败:', err);
         const errorMsg = err instanceof Error ? err.message : '';
         let msg = '绑定失败，请重试';
-        if (errorMsg.includes('已绑定') || errorMsg.includes('phone_bound')) {
+        if (
+          (err instanceof ApiError && err.statusCode === 409) ||
+          errorMsg.includes('已绑定') ||
+          errorMsg.includes('already bound') ||
+          errorMsg.includes('phone_bound')
+        ) {
           msg = '该手机号已绑定其他账号';
         } else if (errorMsg && errorMsg !== '请求失败') {
           msg = errorMsg;
@@ -316,8 +328,7 @@ const Settings = () => {
       }
 
       Taro.showLoading({ title: '解绑中...' });
-      const idp = getCurrentPlatformIdP();
-      const profile = await updateIdpProfile(idp, '');
+      const profile = await unbindPhone();
       if (profile) {
         setUserInfo(profile);
       }
