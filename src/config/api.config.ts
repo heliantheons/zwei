@@ -39,7 +39,7 @@ const apiConfigExport: ApiConfigExport = {
   UPLOAD_API_URL:
     process.env.TARO_APP_UPLOAD_URL ||
     `${AMBROSIA_API_ENDPOINT.replace(/\/$/, '')}/upload/image`,
-  AEGIS_CLIENT_ID: process.env.TARO_APP_AEGIS_CLIENT_ID || 'zwei',
+  AEGIS_CLIENT_ID: process.env.TARO_APP_AEGIS_CLIENT_ID || 'czwei',
   AEGIS_REDIRECT_URI:
     process.env.TARO_APP_AEGIS_REDIRECT_URI ||
     'https://zwei.heliannuuthus.com/auth/callback',
