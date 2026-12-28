@@ -7,8 +7,10 @@
  * 3. POST {AEGIS_API_URL}/token (grant_type=authorization_code + code_verifier) → 换取双 audience Token
  *
  * 用户资料：
- * - GET   {AEGIS_API_URL}/profile (Iris Bearer Token)
- * - PATCH {AEGIS_API_URL}/profile (Iris Bearer Token)
+ * - GET    {AEGIS_API_URL}/profile (Iris Bearer Token)
+ * - PATCH  {AEGIS_API_URL}/profile (Iris Bearer Token，仅非敏感基础资料)
+ * - POST   {AEGIS_API_URL}/challenge (type=bind_phone) → PUT {AEGIS_API_URL}/phone (X-Challenge-Token)
+ * - DELETE {AEGIS_API_URL}/phone (Iris Bearer Token)
  */
 import Taro from '@tarojs/taro';
 import request, { refreshAccessTokenSingleFlight } from './api';
@@ -391,9 +393,10 @@ export async function updateProfile(data: {
 }
 
 /**
- * 通过 Aegis Challenge Exchange（wxmp / almp）交换手机号并更新用户资料
+ * 通过 Aegis Challenge Exchange（wxmp / almp）换取一次性 challenge_token，
+ * 再携带 X-Challenge-Token 调用 PUT /phone 绑定手机号。
  */
-export async function updateIdpProfile(
+export async function bindPhone(
   idp: PlatformIdP | string,
   phoneCode: string
 ): Promise<UserInfo | null> {
@@ -405,10 +408,11 @@ export async function updateIdpProfile(
   try {
     const challengeRes = await request<{
       challenge_token?: string;
-      phone?: string;
+      expires_in?: number;
     }>('/challenge', {
       service: 'aegis',
       method: 'POST',
+      skipAuth: true,
       data: {
         client_id: apiConfig.AEGIS_CLIENT_ID,
         audience: apiConfig.AEGIS_IRIS_AUDIENCE,
@@ -418,21 +422,47 @@ export async function updateIdpProfile(
       },
     });
 
-    if (challengeRes.phone) {
-      const profile = await request<AegisProfileResponse>('/profile', {
-        service: 'aegis',
-        method: 'PATCH',
-        data: { phone: challengeRes.phone },
-      });
-      const store = useAuthStore.getState();
-      const mapped = mapAegisProfile(profile, store.userInfo);
-      store.setUserInfo(mapped);
-      return mapped;
+    if (!challengeRes?.challenge_token) {
+      throw new Error('未获取到手机号验证凭证，请重试');
     }
 
-    return await fetchProfile();
+    const profile = await request<AegisProfileResponse>('/phone', {
+      service: 'aegis',
+      method: 'PUT',
+      headers: {
+        'X-Challenge-Token': challengeRes.challenge_token,
+      },
+    });
+    const store = useAuthStore.getState();
+    const mapped = mapAegisProfile(profile, store.userInfo);
+    store.setUserInfo(mapped);
+    return mapped;
   } catch (error) {
     console.error('[User] 绑定手机号失败:', error);
+    throw error;
+  }
+}
+
+/**
+ * 解绑当前用户的手机号（DELETE /phone）
+ */
+export async function unbindPhone(): Promise<UserInfo | null> {
+  const validToken = await ensureValidToken('iris');
+  if (!validToken) {
+    return null;
+  }
+
+  try {
+    const profile = await request<AegisProfileResponse>('/phone', {
+      service: 'aegis',
+      method: 'DELETE',
+    });
+    const store = useAuthStore.getState();
+    const mapped = mapAegisProfile(profile, store.userInfo);
+    store.setUserInfo(mapped);
+    return mapped;
+  } catch (error) {
+    console.error('[User] 解绑手机号失败:', error);
     throw error;
   }
 }
