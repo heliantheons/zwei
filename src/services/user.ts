@@ -9,7 +9,7 @@
  * 用户资料：
  * - GET    {AEGIS_API_URL}/profile (Iris Bearer Token)
  * - PATCH  {AEGIS_API_URL}/profile (Iris Bearer Token，仅非敏感基础资料)
- * - POST   {AEGIS_API_URL}/challenge (type=bind_phone) → PUT {AEGIS_API_URL}/phone (X-Challenge-Token)
+ * - POST   {AEGIS_API_URL}/challenge (type=mfa:verify) → PUT {AEGIS_API_URL}/phone (X-Challenge-Token)
  * - DELETE {AEGIS_API_URL}/phone (Iris Bearer Token)
  */
 import Taro from '@tarojs/taro';
@@ -393,7 +393,7 @@ export async function updateProfile(data: {
 }
 
 /**
- * 通过 Aegis Challenge Exchange（wxmp / almp）换取一次性 challenge_token，
+ * 通过 Aegis Challenge Exchange（wxmp / ttmp / almp）换取一次性 challenge_token，
  * 再携带 X-Challenge-Token 调用 PUT /phone 绑定手机号。
  */
 export async function bindPhone(
@@ -416,7 +416,7 @@ export async function bindPhone(
       data: {
         client_id: apiConfig.AEGIS_CLIENT_ID,
         audience: apiConfig.AEGIS_IRIS_AUDIENCE,
-        type: 'bind_phone',
+        type: 'mfa:verify',
         channel_type: idp,
         channel: phoneCode,
       },
