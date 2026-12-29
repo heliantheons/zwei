@@ -393,7 +393,7 @@ export async function updateProfile(data: {
 }
 
 /**
- * 通过 Aegis Challenge Exchange（wxmp / almp）换取一次性 challenge_token，
+ * 通过 Aegis Challenge Exchange（wxmp / ttmp / almp）换取一次性 challenge_token，
  * 再携带 X-Challenge-Token 调用 PUT /phone 绑定手机号。
  */
 export async function bindPhone(
@@ -416,7 +416,7 @@ export async function bindPhone(
       data: {
         client_id: apiConfig.AEGIS_CLIENT_ID,
         audience: apiConfig.AEGIS_IRIS_AUDIENCE,
-        type: 'bind_phone',
+        type: 'mfa:verify',
         channel_type: idp,
         channel: phoneCode,
       },
