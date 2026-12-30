@@ -412,7 +412,6 @@ export async function bindPhone(
     }>('/challenge', {
       service: 'aegis',
       method: 'POST',
-      skipAuth: true,
       data: {
         client_id: apiConfig.AEGIS_CLIENT_ID,
         audience: apiConfig.AEGIS_IRIS_AUDIENCE,

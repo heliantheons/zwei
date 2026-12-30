@@ -242,7 +242,7 @@ describe('services/user (Aegis + Ambrosia alignment)', () => {
       }) => {
         calls.push(opts);
         if (opts.method === 'POST' && opts.url.endsWith('/challenge')) {
-          expect(opts.header?.Authorization).toBeUndefined();
+          expect(opts.header?.Authorization).toBe('Bearer iris-at');
           expect(opts.data).toMatchObject({
             audience: 'iris',
             type: 'mfa:verify',
