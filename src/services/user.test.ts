@@ -245,7 +245,7 @@ describe('services/user (Aegis + Ambrosia alignment)', () => {
           expect(opts.header?.Authorization).toBe('Bearer iris-at');
           expect(opts.data).toMatchObject({
             audience: 'iris',
-            type: 'mfa:verify',
+            type: 'user:phone',
             channel_type: 'wxmp',
             channel: 'wx-phone-code-123',
           });
